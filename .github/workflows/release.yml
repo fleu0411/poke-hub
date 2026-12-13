@@ -1,0 +1,56 @@
+name: release
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk
+      - run: pip install -r requirements-dev.txt
+      - run: xvfb-run -a pytest -q -rs
+  windows-exe:
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt pyinstaller
+      - run: pytest -q
+      - name: PyInstaller
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed --name PokeHub
+          --paths pokehub/coop
+          --hidden-import relay_server --hidden-import coop_logic --hidden-import coop_shared --hidden-import coop_data --hidden-import bdsp_coop_setup
+          --collect-submodules bdsprand --collect-submodules ndsrand --collect-all UnityPy --collect-all archspec --collect-all ndspy
+          --add-data "pokehub/coop/payload;pokehub/coop/payload"
+          PokeHub.py
+      - name: Smoke test exe
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\PokeHub.exe -ArgumentList '--selftest' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Get-Content "$env:USERPROFILE\PokeHub_selftest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PokeHub-windows
+          path: dist/PokeHub.exe
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PokeHub.exe
+          body: |
+            **PokeHub ${{ github.ref_name }}** - one-click Switch + DS game launcher, BDSP & NDS randomizers, Ryujinx mod profiles, automatic save backups and the built-in BDSP Co-op v0.4.1 hub.
+            Download **PokeHub.exe**, double-click it, then click **Auto-Find My Games**. Windows SmartScreen may warn because the exe is unsigned: More info > Run anyway.
+            No games, firmware or keys are included - you use your own.

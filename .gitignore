@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+build/
+dist/
+*.spec
+# never commit games, keys, firmware or saves
+*.nsp
+*.xci
+*.nds
+*.nca
+*.keys
+prod.keys
+title.keys
+*.sav
+*.dsv
+*.zip
+firmware/
