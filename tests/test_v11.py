@@ -171,6 +171,7 @@ def test_stop_clean_exit_needs_no_kill_and_works_when_not_docked():
     assert ("close", 9) in api.calls and not run.cmds and not p.killed
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="real process-tree kill is covered by the mocked taskkill test on Windows")
 def test_stop_without_api_kills_real_process():
     import subprocess as sp, time as t
     proc = sp.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
