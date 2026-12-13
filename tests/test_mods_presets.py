@@ -29,9 +29,9 @@ def test_toggle_and_profiles(tmp_path):
 def test_bundle_roundtrip(tmp_path):
     z = tmp_path / "b.zip"
     M.export_bundle(str(z), {TID: ["BDSP_Coop"]}, "Co-op", {"seed": "42", "difficulty": "hard", "options": {"wild": True}},
-                    {"mode": "host", "room": "CONN-01", "name": "Connor", "ip": "127.0.0.1"})
+                    {"mode": "host", "room": "ROOM-01", "name": "Player 1", "ip": "127.0.0.1"})
     names = zipfile.ZipFile(z).namelist(); assert sorted(names) == ["README.txt", "pokehub_bundle.json"]
-    d = M.import_bundle(str(z)); assert d["randomizer"]["seed"] == "42" and d["coop"]["room"] == "CONN-01" and "ip" not in d["coop"]
+    d = M.import_bundle(str(z)); assert d["randomizer"]["seed"] == "42" and d["coop"]["room"] == "ROOM-01" and "ip" not in d["coop"]
     bad = tmp_path / "bad.zip"
     with zipfile.ZipFile(bad, "w") as zz: zz.writestr("pokehub_bundle.json", "{}")
     with pytest.raises(ValueError): M.import_bundle(str(bad))

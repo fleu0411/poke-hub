@@ -1,7 +1,7 @@
 r"""BDSP Co-op companion (v0.4.1) - setup + live co-op dashboard for Ryujinx.
 Tabs: Setup | Live Co-op | Sinnoh Map | Shared Box | Soul-Link | Gift | Trade.
-HOST (Connor):  Start Host Server -> Install to Ryujinx (uses 127.0.0.1 automatically).
-JOIN (brother): type the host's LAN IP + same room code -> Install to Ryujinx.
+HOST (Player 1):  Start Host Server -> Install to Ryujinx (uses 127.0.0.1 automatically).
+JOIN (Player 2): type the host's LAN IP + same room code -> Install to Ryujinx.
 Installs into %APPDATA%\Ryujinx\mods\contents\0100000011d90000\BDSP_Coop\
     exefs\subsdk9                          (Skyline loader, open source)
     romfs\skyline\plugins\libbdsp_coop.nro (co-op plugin)
@@ -17,7 +17,7 @@ import coop_shared as CS  # noqa: E402
 
 VERSION = "0.4.1"
 TABS = ["Setup", "Live Co-op", "Sinnoh Map", "Shared Box", "Soul-Link", "Gift", "Trade"]
-FEATURES = [("shared_box", "Shared PC Box"), ("shared_dex", "Shared Pokedex"), ("aura", "Proximity Aura (slow heal near brother)"), ("emotes", "Emotes")]
+FEATURES = [("shared_box", "Shared PC Box"), ("shared_dex", "Shared Pokedex"), ("aura", "Proximity Aura (slow heal near your partner)"), ("emotes", "Emotes")]
 DATA_DIR = os.path.join(os.path.expanduser("~"), "BDSPCoop")
 
 TID = "0100000011d90000"
@@ -166,11 +166,11 @@ class App:
         card = tk.Frame(w, bg=CARD, padx=14, pady=10); card.pack(fill="x", padx=12, pady=(12, 6))
         self.mode = tk.StringVar(value="host")
         mrow = tk.Frame(card, bg=CARD); mrow.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-        for val, txt in (("host", "I'm hosting (Connor)"), ("join", "I'm joining (brother)")):
+        for val, txt in (("host", "I'm hosting (Player 1)"), ("join", "I'm joining (Player 2)")):
             tk.Radiobutton(mrow, text=txt, value=val, variable=self.mode, command=self.on_mode, bg=CARD, fg=FG, selectcolor=BG,
                            activebackground=CARD, activeforeground=FG, font=fb).pack(side="left", padx=(0, 14))
         self.vars = {}
-        rows = [("Host's IP", "ip", "127.0.0.1"), ("Port", "port", "27015"), ("Room code", "room", "CONN-01"), ("Your name", "name", "Connor")]
+        rows = [("Host's IP", "ip", "127.0.0.1"), ("Port", "port", "27015"), ("Room code", "room", "ROOM-01"), ("Your name", "name", "Player 1")]
         for i, (lbl, key, d) in enumerate(rows, start=1):
             tk.Label(card, text=lbl, bg=CARD, fg=FG, font=f).grid(row=i, column=0, sticky="e", padx=(0, 8), pady=3)
             v = tk.StringVar(value=d); self.vars[key] = v
@@ -178,7 +178,7 @@ class App:
             e.grid(row=i, column=1, sticky="w", pady=3)
             if key == "ip": self.ip_entry = e
         self.lan = lan_ip()
-        tk.Label(card, text=f"Your LAN IP: {self.lan}   (read this to your brother)", bg=CARD, fg=OK, font=fb).grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        tk.Label(card, text=f"Your LAN IP: {self.lan}   (read this to your partner)", bg=CARD, fg=OK, font=fb).grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
         frow = tk.Frame(card, bg=CARD); frow.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self.feat = {}
         for k, txt in FEATURES:
@@ -199,7 +199,7 @@ class App:
         top = tk.Frame(w, bg=BG); top.pack(fill="x", padx=10, pady=6)
         self.conn_btn = tk.Button(top, text="Connect dashboard", command=self.toggle_client, bg=RED, fg="white", relief="flat", font=("Segoe UI", 10, "bold"), padx=10)
         self.conn_btn.pack(side="left")
-        self.warp_btn = tk.Button(top, text="Warp to brother (same area)", command=self.do_warp, bg="#3a3c42", fg=FG, relief="flat", padx=10); self.warp_btn.pack(side="left", padx=8)
+        self.warp_btn = tk.Button(top, text="Warp to partner (same area)", command=self.do_warp, bg="#3a3c42", fg=FG, relief="flat", padx=10); self.warp_btn.pack(side="left", padx=8)
         self.conn_lbl = tk.Label(top, text="Not connected (uses the Setup tab's IP / port / room / name)", bg=BG, fg=MUTED); self.conn_lbl.pack(side="left")
         self.aura_lbl = tk.Label(w, text="", bg=BG, fg=OK, font=("Segoe UI", 10, "bold"), anchor="w"); self.aura_lbl.pack(fill="x", padx=12)
         self.banner_lbl = tk.Label(w, text="", bg=BG, fg="#ffd84a", font=("Segoe UI", 12, "bold"), anchor="w"); self.banner_lbl.pack(fill="x", padx=12)
@@ -256,7 +256,7 @@ class App:
         self.gift_item = ttk.Combobox(card, values=[f"{n} (#{i})" for n, i in L.GIFT_ITEMS], width=28); self.gift_item.set("Poke Ball (#4)"); self.gift_item.grid(row=1, column=1, sticky="w")
         tk.Label(card, text="Amount / quantity", bg=CARD, fg=FG).grid(row=2, column=0, sticky="e", pady=4)
         self.gift_amt = tk.Entry(card, width=12); self.gift_amt.insert(0, "10"); self.gift_amt.grid(row=2, column=1, sticky="w")
-        tk.Button(card, text="Send gift to brother", command=self.do_gift, bg=RED, fg="white", relief="flat", padx=12).grid(row=3, column=1, sticky="w", pady=8)
+        tk.Button(card, text="Send gift to partner", command=self.do_gift, bg=RED, fg="white", relief="flat", padx=12).grid(row=3, column=1, sticky="w", pady=8)
         self.gift_msg = tk.Label(w, text="Gifts are free co-op gifts (nothing is taken from your bag). Receiver must be in the overworld.", bg=BG, fg=MUTED, wraplength=640, justify="left")
         self.gift_msg.pack(anchor="w", padx=12)
 
@@ -265,7 +265,7 @@ class App:
         tk = self.tk
         cols = tk.Frame(w, bg=BG); cols.pack(fill="both", expand=True, padx=10, pady=8)
         self.trade_lists = []
-        for i, title in enumerate(("Your party", "Brother's party")):
+        for i, title in enumerate(("Your party", "Partner's party")):
             fr = tk.Frame(cols, bg=CARD, padx=8, pady=6); fr.grid(row=0, column=i, sticky="nsew", padx=4); cols.columnconfigure(i, weight=1)
             tk.Label(fr, text=title, bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(anchor="w")
             lb = tk.Listbox(fr, bg=BG, fg=FG, height=6, exportselection=False, relief="flat"); lb.pack(fill="both", expand=True); self.trade_lists.append(lb)
@@ -280,7 +280,7 @@ class App:
     def build_map(self, w):
         tk = self.tk
         top = tk.Frame(w, bg=BG); top.pack(fill="x", padx=10, pady=4)
-        self.map_warp = tk.Button(top, text="Warp to brother", command=self.do_warp, bg=RED, fg="white", relief="flat", padx=10, state="disabled"); self.map_warp.pack(side="left")
+        self.map_warp = tk.Button(top, text="Warp to partner", command=self.do_warp, bg=RED, fg="white", relief="flat", padx=10, state="disabled"); self.map_warp.pack(side="left")
         self.map_lbl = tk.Label(top, text="", bg=BG, fg=FG, anchor="w", justify="left"); self.map_lbl.pack(side="left", padx=8)
         cv = self.map_cv = tk.Canvas(w, width=MAP_W, height=MAP_H, bg="#20425e", highlightthickness=0); cv.pack(padx=10, pady=4)
         cv.create_polygon(*[c for p in ((60, 60), (640, 30), (680, 300), (600, 470), (120, 460), (40, 300)) for c in p], fill="#3d6b3a", outline="#2a4a28", smooth=True)
@@ -295,7 +295,7 @@ class App:
 
     def draw_map(self):
         cv = self.map_cv; cv.delete("marker")
-        me, b = self.my_slot(), self.brother_slot()
+        me, b = self.my_slot(), self.partner_slot()
         lines = []
         for slot, color in ((me, "#4aa3ff"), (b, RED)):
             if slot is None: continue
@@ -349,7 +349,7 @@ class App:
         me = self.vars["name"].get().strip().lower()
         return next((s for s, n in self.dash.live.names.items() if n.lower() == me), None)
 
-    def brother_slot(self):
+    def partner_slot(self):
         me = self.my_slot()
         return next((s for s in sorted(self.dash.live.names) if s != me), None)
 
@@ -367,13 +367,13 @@ class App:
         self.client = L.CompanionClient(v["ip"], v["port"], v["room"], v["name"]).start(); self.conn_btn.configure(text="Disconnect")
 
     def do_warp(self):
-        b = self.brother_slot()
-        if b is None: self.dash.add([{"text": "Warp: brother not connected"}]); return
+        b = self.partner_slot()
+        if b is None: self.dash.add([{"text": "Warp: partner not connected"}]); return
         self.send({"op": "warp", "to": b})
 
     def do_gift(self):
-        b = self.brother_slot()
-        if b is None: self.gift_msg.configure(text="Brother is not connected", fg=ERR); return
+        b = self.partner_slot()
+        if b is None: self.gift_msg.configure(text="Partner is not connected", fg=ERR); return
         try: req = gift_request(b, self.gift_kind.get(), self.gift_item.get(), self.gift_amt.get())
         except ValueError as e: self.gift_msg.configure(text=str(e), fg=ERR); return
         if self.send(req): self.gift_msg.configure(text="Gift sent - watch the Live Activity Feed for the receipt.", fg=OK)
@@ -387,7 +387,7 @@ class App:
         self.dash.soul.enabled = self.soul_on.get(); self.dash.soul.save()
 
     def soul_pair(self):
-        me, b = self.my_slot(), self.brother_slot()
+        me, b = self.my_slot(), self.partner_slot()
         if me is None or b is None: return
         a_i, b_i = int(self.sl_a.get()) - 1, int(self.sl_b.get()) - 1
         pa, pb = self.dash.live.party.get(min(me, b)), self.dash.live.party.get(max(me, b))
@@ -435,7 +435,7 @@ class App:
         self.soul_list.delete(0, "end")
         for p in self.dash.soul.pairs:
             self.soul_list.insert("end", f"{L.species_name(p['a'][2])} (P{p['a'][0] + 1})  <->  {L.species_name(p['b'][2])} (P{p['b'][0] + 1})   {L.zone_name(p['zone']) if p.get('zone') is not None else 'manual'}")
-        me, b = self.my_slot(), self.brother_slot()
+        me, b = self.my_slot(), self.partner_slot()
         for lb, s in zip(self.trade_lists, (me, b)):
             sel = lb.curselection(); lb.delete(0, "end")
             for text, *_ in party_rows(self.dash, s) if s is not None else []: lb.insert("end", text)

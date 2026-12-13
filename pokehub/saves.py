@@ -42,8 +42,14 @@ def ds_save_files(rom_path, settings=None):
     return [p for p in c if os.path.isfile(p)]
 
 
+def gba_save_files(rom_path):
+    stem = os.path.splitext(rom_path)[0]
+    return [p for p in (stem + ".sav", stem + ".srm") if os.path.isfile(p)]
+
+
 def save_sources(game, settings=None):
     if game["platform"] == "switch": return ryujinx_save_dirs(ryujinx_data_dir(settings), game.get("title_id"))
+    if game["platform"] == "gba": return gba_save_files(game["path"])
     return ds_save_files(game["path"], settings)
 
 

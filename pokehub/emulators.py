@@ -6,6 +6,8 @@ UA = {"User-Agent": "PokeHub", "Accept": "application/vnd.github+json"}
 EMULATORS = {
     "melonds": {"name": "melonDS (DS)", "repos": ["melonDS-emu/melonDS"], "asset": r"windows-x86_64\.zip$",
                 "page": "https://melonds.kuribo64.net/downloads.php", "folder": "melonDS"},
+    "mgba": {"name": "mGBA (GBA)", "repos": ["mgba-emu/mgba"], "asset": r"win64\.7z$",
+             "page": "https://mgba.io/downloads.html", "folder": "mGBA"},
     "ryujinx": {"name": "Ryujinx (Switch)", "repos": ["Ryubing/Ryujinx", "Ryubing/Stable-Releases"], "asset": r"win[-_]?x64\.zip$",
                 "page": "https://ryujinx.app/download", "folder": "Ryujinx"},
 }
@@ -44,10 +46,16 @@ def install(kind, progress=None, fetch=None, download=None, dest_root=None):
                 f.write(b); got += len(b)
                 if progress and size: progress(f"Downloading {e['name']}... {got * 100 // size}%")
     if progress: progress("Unpacking...")
-    with zipfile.ZipFile(zpath) as z:
-        for m in z.namelist():
-            if m.startswith("/") or ".." in m.split("/"): raise ValueError("unsafe zip")
-        z.extractall(dest)
+    if zpath.lower().endswith(".7z"):
+        import py7zr
+        with py7zr.SevenZipFile(zpath) as z:
+            if any(n.startswith("/") or ".." in n.replace("\\", "/").split("/") for n in z.getnames()): raise ValueError("unsafe archive")
+            z.extractall(dest)
+    else:
+        with zipfile.ZipFile(zpath) as z:
+            for m in z.namelist():
+                if m.startswith("/") or ".." in m.split("/"): raise ValueError("unsafe zip")
+            z.extractall(dest)
     os.remove(zpath)
     exe = find_exe(kind, [dest], depth=3)
     if not exe: raise LookupError(f"Downloaded {e['name']} but couldn't find its .exe.", e["page"])

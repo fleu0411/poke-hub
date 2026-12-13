@@ -31,7 +31,43 @@ def build_command(game_path, settings):
         kind, exe = ds_emulator(settings)
         if not exe: raise LaunchError("No DS emulator found. Go to the Settings tab and set melonDS or DeSmuME.")
         return [exe, game_path]
-    raise LaunchError("PokeHub can only play .nsp, .xci and .nds files.")
+    if plat == "gba":
+        kind, exe = gba_emulator(settings)
+        if not exe: raise LaunchError("No GBA emulator found. Go to Settings and click 'Download & Install' next to mGBA.")
+        return [exe, game_path]
+    raise LaunchError("PokeHub can play .nsp, .xci, .nds and .gba files.")
+
+
+def gba_emulator(settings):
+    pref = settings.get("gba_emulator", "auto"); m, v = settings.get("mgba_exe"), settings.get("vbam_exe")
+    if pref == "vbam" and v: return "vbam", v
+    if m: return "mgba", m
+    if v: return "vbam", v
+    return None, None
+
+
+def emulator_name(game, settings):
+    p = game["platform"]
+    if p == "switch": return "Ryujinx"
+    k = (ds_emulator(settings) if p == "ds" else gba_emulator(settings))[0]
+    return {"melonds": "melonDS", "desmume": "DeSmuME", "mgba": "mGBA", "vbam": "VisualBoyAdvance-M"}.get(k, "emulator")
+
+
+def start(game, settings, saves=None, popen=subprocess.Popen):
+    """Back up the save and start the emulator; returns the process (the caller calls finish() when it exits)."""
+    cmd = build_command(game["path"], settings)
+    if not os.path.exists(cmd[0]): raise LaunchError(f"Emulator not found at {cmd[0]}. Fix the path in Settings.")
+    if saves:
+        try: saves.snapshot(game, "before-play")
+        except Exception: pass
+    return popen(cmd, cwd=os.path.dirname(cmd[0]) or None)
+
+
+def finish(game, seconds, library=None, saves=None):
+    if library: library.record_play(game["path"], seconds)
+    if saves:
+        try: saves.snapshot(game, "after-play")
+        except Exception: pass
 
 
 def play(game, settings, library=None, saves=None, on_exit=None, popen=subprocess.Popen, wait=False):

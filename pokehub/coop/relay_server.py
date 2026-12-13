@@ -298,7 +298,7 @@ class Relay:
             if me is None or me not in members:
                 return err("your game is not connected (companion name must match your in-game co-op name)")
             if to not in members or to == me or not members[to]["state"]:
-                return err("brother's position unknown")
+                return err("partner's position unknown")
             st = parse_state(members[to]["state"])
             rid = self._id()
             pkt = pack(WARP, RELAY_SLOT, room, WARP_B.pack(rid, st["zone"], *st["pos"]))

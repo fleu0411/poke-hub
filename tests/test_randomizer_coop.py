@@ -3,37 +3,49 @@ from pokehub import randomize as RZ, coop as C, emulators as EM
 
 
 def test_bdsp_options_mapping():
-    o = RZ.bdsp_options({"moves": True, "items": True, "tms": True, "wild": False}, 77, "hard")
-    assert o.seed == 77 and o.moves_levelup and o.shops and o.floor_items and o.tm_compat == "random"
-    assert not o.wild_true_random and o.difficulty == "hard" and o.fps60
+    o = RZ.bdsp_options({"moves_levelup": True, "wild_true_random": False}, 77)
+    assert o.seed == 77 and o.moves_levelup and not o.wild_true_random
     from bdsprand.options import Options
     assert Options.from_code(o.code()).seed == 77
 
 
 def test_nds_options_mapping():
     from ndsrand import core
-    o = RZ.nds_options({"starters": False, "abilities": True}, 99, "brutal")
-    assert o.seed == 99 and not o.starters and o.random_abilities and o.difficulty == "brutal" and o.fastest_text and o.spoiler_log
+    o = RZ.nds_options({"starters": False, "random_abilities": True, "starter_custom": "25, 133"}, 99)
+    assert o.seed == 99 and not o.starters and o.random_abilities and o.starter_custom == ["25", "133"] or o.starter_custom == [25, 133]
     assert core.options_from_code(core.settings_code(o)).seed == 99
 
 
-def test_share_text_roundtrip():
-    t = RZ.share_text("BDSP", 123, {"starters": True, "wild": True, "trainers": False}, "hard")
-    seed, simple, diff = RZ.parse_share_text(t)
-    assert seed == 123 and diff == "hard" and simple["wild"] and not simple["trainers"]
-    assert RZ.parse_share_text("hello") is None
+def test_every_exposed_option_is_real():
+    for p in ("switch", "ds", "gba"):
+        d = RZ.defaults(p); meta = RZ.options_meta(p)
+        assert len(meta) >= (12 if p == "gba" else 50)
+        for m in meta:
+            assert m["key"] in d, (p, m["key"])
+            assert m["group"] in RZ.GROUPS, (p, m["group"])
+        for name, pre in RZ.presets(p).items():
+            assert set(pre) <= set(d), (p, name)
+    assert RZ.bdsp_options(RZ.defaults("switch"), 1).seed == 1 and RZ.nds_options(RZ.defaults("ds"), 2).seed == 2
+
+
+def test_share_code_roundtrip():
+    for p in ("switch", "ds", "gba"):
+        o = RZ.defaults(p); c = RZ.share_code(p, 123, o)
+        assert c.startswith("PHR1-") and RZ.parse_share_code(c) == (p, 123, o)
+    assert RZ.parse_share_code("hello") is None and RZ.parse_share_code("PHR1-zzz") is None
+    assert RZ.parse_share_code(RZ.bdsp_options({}, 5).code())[:2] == ("switch", 5)
 
 
 def test_run_nds_calls_engine(tmp_path, monkeypatch):
     rom = tmp_path / "Black 2.nds"; rom.write_bytes(b"ROM")
-    from ndsrand import core
+    import ndsrand.cli as cli
     seen = {}
-    def fake(data, opts, log=print):
-        seen["seed"] = opts.seed; log("Detected: fake"); return data + b"!", {"seed": opts.seed, "game": "fake", "notes": []}, []
-    monkeypatch.setattr(core, "randomize", fake)
+    def fake(o, src, out, log=print):
+        seen["seed"] = o.seed; open(out, "wb").write(open(src, "rb").read() + b"!")
+    monkeypatch.setattr(cli, "run", fake)
     out, code = RZ.run_nds(str(rom), {}, 555, log=lambda m: None)
     assert seen["seed"] == 555 and open(out, "rb").read() == b"ROM!" and out.endswith("Black 2 [Random 555].nds") and code.startswith("NDSR1-")
-    assert os.path.exists(out + ".log.txt") and rom.read_bytes() == b"ROM"
+    assert rom.read_bytes() == b"ROM"
 
 
 def test_run_bdsp_checks_dump_and_installs(tmp_path, monkeypatch):
@@ -51,16 +63,16 @@ def test_run_bdsp_checks_dump_and_installs(tmp_path, monkeypatch):
 def test_coop_payload_is_v041_and_installs(tmp_path):
     info = {n: (s, h) for n, s, h in C.payload_info()}
     assert C.VERSION == "0.4.1" and info["subsdk9"][0] == 47967 and info["libbdsp_coop.nro"][0] == 266240
-    mod = C.install_coop("127.0.0.1", "27015", "conn-01", "Connor", str(tmp_path / "R"))
+    mod = C.install_coop("127.0.0.1", "27015", "room-01", "Player1", str(tmp_path / "R"))
     assert os.path.isfile(os.path.join(mod, "exefs", "subsdk9")) and os.path.isfile(os.path.join(mod, "romfs", "skyline", "plugins", "libbdsp_coop.nro"))
-    ini = open(os.path.join(mod, "romfs", "bdsp_coop.ini")).read(); assert "room=CONN-01" in ini and "name=Connor" in ini
+    ini = open(os.path.join(mod, "romfs", "bdsp_coop.ini")).read(); assert "room=ROOM-01" in ini and "name=Player1" in ini
     with pytest.raises(ValueError): C.install_coop("nope", "27015", "R", "x", str(tmp_path / "R"))
 
 
 def test_duplicate_names_and_relay():
-    assert C.duplicate_names(["Connor", "bro", " connor "]) == ["Connor"] and C.duplicate_names(["a", "b"]) == []
-    assert "Connor" in C.duplicate_warning([("CONN-01", 0, "Connor"), ("CONN-01", 1, "connor")])
-    assert C.duplicate_warning([("A", 0, "Connor"), ("B", 1, "Connor")]) == ""
+    assert C.duplicate_names(["Player1", "bro", " player1 "]) == ["Player1"] and C.duplicate_names(["a", "b"]) == []
+    assert "Player1" in C.duplicate_warning([("ROOM-01", 0, "Player1"), ("ROOM-01", 1, "player1")])
+    assert C.duplicate_warning([("A", 0, "Player1"), ("B", 1, "Player1")]) == ""
     srv = C.start_server(0, None)
     try: assert srv.players() == []
     finally: srv.stop()

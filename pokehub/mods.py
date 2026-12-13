@@ -1,4 +1,4 @@
-"""Ryujinx mod manager + mod profiles + 'Export Setup for Brother' bundles.
+"""Ryujinx mod manager + mod profiles + setup bundles.
 Disabling a mod moves its folder to mods/pokehub_disabled/<title>/ (Ryujinx loads every folder in mods/contents/<title>/).
 Bundles only ever contain settings JSON - never ROMs, game files, firmware or keys."""
 import json, os, shutil, time, zipfile
@@ -98,13 +98,13 @@ class ModManager:
 
 
 def export_bundle(out_zip, mods=None, profile=None, randomizer=None, coop=None):
-    """Write a tiny .zip your brother can import: active mods, profile, randomizer seed/options, co-op room settings."""
+    """Write a tiny .zip a friend can import: active mods, profile, randomizer seed/options, co-op room settings."""
     coop = dict(coop or {}); coop.pop("ip", None) if coop.get("mode") == "host" else None
     data = {"pokehub_bundle": 1, "created": time.strftime("%Y-%m-%d %H:%M"), "profile": profile,
             "enabled_mods": mods or {}, "randomizer": randomizer or {}, "coop": coop}
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("pokehub_bundle.json", json.dumps(data, indent=1))
-        z.writestr("README.txt", "PokeHub setup bundle\n====================\nOpen PokeHub > Mods tab > 'Import Setup from Brother' and pick this .zip.\n"
+        z.writestr("README.txt", "PokeHub setup bundle\n====================\nOpen PokeHub > Mods tab > 'Import Setup Bundle' and pick this .zip.\n"
                    "It sets the same randomizer seed + options, the same mod profile and the same co-op room.\n"
                    "No games, ROMs, firmware or keys are inside - everyone uses their own.\n")
     with zipfile.ZipFile(out_zip) as z:

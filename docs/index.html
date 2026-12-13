@@ -46,6 +46,7 @@ section{padding:56px 0}h2{font-size:2.1rem;margin:0 0 8px;letter-spacing:-.5px}.
 footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-size:.95rem}
 @media (max-width:860px){.hero{grid-template-columns:1fr}.grid,.steps{grid-template-columns:1fr}nav{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.badge.gba{background:#8b5cf6;color:#fff}
 </style>
 </head>
 <body>
@@ -59,7 +60,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-s
 <div class="hero">
   <div>
     <h1>All your Pokemon games. <span class="g">One app.</span></h1>
-    <p class="lead">PokeHub puts your Switch and DS games in one library. It also has built-in randomizers, one-click mod profiles, automatic save backups and BDSP co-op with your friends.</p>
+    <p class="lead">PokeHub puts your Switch, DS and Game Boy Advance games in one cover-art library, and the emulators play right inside the app. It also has full randomizers, co-op for every platform, save backups and Discord Rich Presence.</p>
     <div class="cta">
       <a class="btn primary" id="dl" href="https://github.com/fleu0411/poke-hub/releases/latest/download/PokeHub.exe" aria-describedby="dlmeta">&#11015; Download PokeHub.exe</a>
       <a class="btn ghost" href="https://github.com/fleu0411/poke-hub">View on GitHub</a>
@@ -74,7 +75,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-s
     <div class="bar"><span class="tab on">Library</span><span class="tab">Randomizer</span><span class="tab">Co-op</span><span class="tab">Saves</span></div>
     <div class="game">Pokemon Brilliant Diamond <span class="badge sw">SWITCH</span></div>
     <div class="game">Pokemon Black 2 <span class="badge ds">DS</span></div>
-    <div class="game">Pokemon Platinum <span class="badge ds">DS</span></div>
+    <div class="game">Pokemon Emerald <span class="badge gba">GBA</span></div>
     <div class="play">&#9654; PLAY</div>
   </div>
 </div>
@@ -83,12 +84,21 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-s
   <h2 id="fh">Everything in one place</h2>
   <p class="sub">Big buttons and plain English. You never have to dig through folders.</p>
   <div class="grid">
-    <article class="card"><div class="ic" aria-hidden="true">&#127918;</div><h3>Switch + DS library</h3><p>Finds your .nsp, .xci and .nds games by itself. Press Play and it opens Ryujinx or melonDS/DeSmuME for you.</p></article>
-    <article class="card"><div class="ic" aria-hidden="true">&#127922;</div><h3>Built-in randomizers</h3><p>The BDSP and NDS randomizers are built in. Tick boxes, pick a difficulty and share one seed so your friend gets the same game.</p></article>
-    <article class="card"><div class="ic" aria-hidden="true">&#129309;</div><h3>BDSP Co-op</h3><p>See each other in Brilliant Diamond. Trade, gift, warp, share a PC box and track a Soul-Link, all from one tab.</p></article>
-    <article class="card"><div class="ic" aria-hidden="true">&#129513;</div><h3>Mod profiles</h3><p>Vanilla, Co-op, or Randomized + Co-op. Switch your whole Ryujinx setup with one click.</p></article>
-    <article class="card"><div class="ic" aria-hidden="true">&#128190;</div><h3>Save backups &amp; slots</h3><p>Your save is backed up every time you play. Keep separate runs in named slots.</p></article>
-    <article class="card"><div class="ic" aria-hidden="true">&#9881;&#65039;</div><h3>One-click setup</h3><p>Downloads the free melonDS emulator for you and finds your existing emulators. One-click graphics presets for Ryujinx.</p></article>
+    <article class="card"><div class="ic" aria-hidden="true">&#127918;</div><h3>Switch, DS &amp; GBA library</h3><p>Your .nsp, .xci, .nds and .gba games are found automatically and sorted into platform sections, with box art, the DS games&#39; own icons or a generated cover. You can also set your own picture.</p></article>
+    <article class="card"><div class="ic" aria-hidden="true">&#128250;</div><h3>Plays inside the app</h3><p>Ryujinx, melonDS and mGBA are docked right into PokeHub. The top bar has Settings &amp; Controls, Backup Save, Fullscreen, Pop Out and a safe Stop Emulation button.</p></article>
+    <article class="card"><div class="ic" aria-hidden="true">&#127922;</div><h3>Full randomizer settings</h3><p>Every real BDSP, NDS and Gen 3 option, in clear category cards with presets. One share code holds the seed and every setting, so your partner gets the same game.</p></article>
+    <article class="card"><div class="ic" aria-hidden="true">&#129309;</div><h3>Co-op for every platform</h3><p>BDSP Live Overworld on Switch. DS and GBA rooms show your partner&#39;s progress live, sync Soul-Link pairs and send pings. The co-op sidebar sits next to the game while you play.</p></article>
+    <article class="card"><div class="ic" aria-hidden="true">&#127918;&#65039;</div><h3>Native emulator settings</h3><p>Change graphics, audio and controls for Ryujinx, melonDS and mGBA without leaving PokeHub. Ryujinx has GPU presets, automatic backups and Undo.</p></article>
+    <article class="card"><div class="ic" aria-hidden="true">&#128190;</div><h3>Saves, mods &amp; Discord</h3><p>Automatic save backups and named slots. One-click mod profiles. Discord Rich Presence shows what you&#39;re playing.</p></article>
+  </div>
+</section>
+
+<section id="games" aria-labelledby="gh">
+  <h2 id="gh">Supported games</h2>
+  <div class="grid">
+    <article class="card"><h3>Switch randomizer (BDSP)</h3><p>&#9989; Pokemon Brilliant Diamond v1.0.0<br>&#10060; Shining Pearl (not supported yet)</p></article>
+    <article class="card"><h3>DS randomizer (Gen 4/5)</h3><p>&#9989; Black 2 (US) and Boundless: tested<br>&#9745; White 2: supported, untested<br>&#9888; Black/White, HG/SS, Platinum, D/P: experimental</p></article>
+    <article class="card"><h3>GBA randomizer (Gen 3)</h3><p>&#9989; FireRed, LeafGreen, Emerald, Ruby, Sapphire (US)<br>Randomizes wild Pokemon, stats, types, abilities, evolutions and catch/EXP rates. Starters, trainers and movesets are coming later.</p></article>
   </div>
 </section>
 
@@ -97,10 +107,10 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-s
   <p class="sub">You'll be playing in about a minute.</p>
   <div class="steps">
     <div class="step"><h3>Download &amp; open</h3><p>Get PokeHub.exe and double-click it. If Windows warns you, click <em>More info</em>, then <em>Run anyway</em>.</p></div>
-    <div class="step"><h3>Add your games</h3><p>Click <strong>Auto-Find My Games</strong>, or pick the folder with your games.</p></div>
+    <div class="step"><h3>Add your games</h3><p>Click <strong>Auto-Find Games</strong>, or pick the folder with your games. Go to Settings and click <strong>Download &amp; Install</strong> to get melonDS or mGBA.</p></div>
     <div class="step"><h3>Press Play</h3><p>Pick a game and press the big green button. That's it.</p></div>
   </div>
-  <p class="note" role="note">PokeHub never includes or downloads games, ROMs, Switch firmware or keys. You use your own legally dumped copies.</p>
+  <p class="note" role="note">PokeHub never includes or downloads games, ROMs, Switch firmware or keys. You use your own legally dumped copies. If PokeHub crashes, it automatically sends an anonymized crash report (version, OS and error details, with your user name removed) so the bug can be fixed.</p>
 </section>
 </main>
 <footer><div>PokeHub is free and open source (MIT) · <a href="https://github.com/fleu0411/poke-hub">github.com/fleu0411/poke-hub</a> · Not affiliated with Nintendo, Game Freak or The Pokemon Company.</div></footer>
@@ -123,6 +133,6 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-s
     if(d&&d.value!=null){document.getElementById("visits").textContent=fmt(d.value);try{sessionStorage.setItem("ph_v","1")}catch(e){}}
   }).catch(function(){});
 })();
-<\/script>
+</script>
 </body>
 </html>

@@ -30,8 +30,10 @@ def save_json(path, obj):
 
 
 DEFAULT_SETTINGS = {"ryujinx_exe": "", "ryujinx_data": "", "melonds_exe": "", "desmume_exe": "", "ds_emulator": "auto",
-                    "bdsp_dump": "", "last_nds": "", "coop": {"mode": "host", "name": "Connor", "room": "CONN-01", "ip": "127.0.0.1", "port": "27015"},
-                    "randomizer": {"seed": "", "difficulty": "normal", "options": {}}}
+                    "mgba_exe": "", "vbam_exe": "", "gba_emulator": "auto", "bdsp_dump": "", "last_nds": "", "last_gba": "",
+                    "coop": {"mode": "host", "name": "Player 1", "room": "ROOM-01", "ip": "127.0.0.1", "port": "27015", "platform": "switch"},
+                    "randomizer": {"seed": "", "platform": "switch", "options": {}},
+                    "discord_rpc_enabled": False, "discord_client_id": "", "sidebar_width": 340, "coop_sidebar": True, "embed": True}
 
 
 def load_settings():
@@ -64,12 +66,13 @@ def ryujinx_data_dir(settings=None):
 
 
 EXE_NAMES = {"ryujinx": ["Ryujinx.exe", "Ryujinx.Ava.exe", "Ryujinx"], "melonds": ["melonDS.exe", "melonDS"],
-             "desmume": ["DeSmuME*.exe", "desmume*.exe", "desmume"]}
+             "desmume": ["DeSmuME*.exe", "desmume*.exe", "desmume"],
+             "mgba": ["mGBA.exe", "mgba-qt.exe", "mgba-qt", "mgba"], "vbam": ["visualboyadvance-m.exe", "visualboyadvance-m"]}
 
 
 def search_bases():
     h = os.path.expanduser("~")
-    b = [os.path.join(h, d) for d in ("Downloads", "Desktop", "Documents", "Games", "Emulators", "Emulation", "ROMs", "Ryujinx", "melonDS", "DeSmuME")]
+    b = [os.path.join(home(), "emulators")] + [os.path.join(h, d) for d in ("Downloads", "Desktop", "Documents", "Games", "Emulators", "Emulation", "ROMs", "Ryujinx", "melonDS", "DeSmuME", "mGBA")]
     for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
         if os.environ.get(env): b.append(os.environ[env])
     if os.name == "nt": b += ["C:\\Emulators", "C:\\Games", "D:\\Emulators", "D:\\Games"]
@@ -90,7 +93,7 @@ def find_exe(kind, bases=None, depth=3):
 def autodetect(settings, bases=None):
     """Fill empty / broken emulator paths in settings. Returns the list of keys that were found."""
     found = []
-    for kind in ("ryujinx", "melonds", "desmume"):
+    for kind in ("ryujinx", "melonds", "desmume", "mgba", "vbam"):
         key = kind + "_exe"
         if not (settings.get(key) and os.path.isfile(settings[key])):
             p = find_exe(kind, bases)

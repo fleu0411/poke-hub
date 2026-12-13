@@ -4,6 +4,8 @@ from .paths import data_path, load_json, save_json, BD_TID, SP_TID
 
 SWITCH_EXT = {".nsp", ".xci"}
 DS_EXT = {".nds"}
+GBA_EXT = {".gba"}
+PLATFORMS = [("switch", "Nintendo Switch"), ("ds", "Nintendo DS"), ("gba", "Game Boy Advance")]
 KNOWN_TITLES = {BD_TID.upper(): "Pokemon Brilliant Diamond", SP_TID.upper(): "Pokemon Shining Pearl",
                 "0100ABF008968000": "Pokemon Sword", "01008DB008C2C000": "Pokemon Shield",
                 "0100A3D008C5C000": "Pokemon Scarlet", "01008F6008C5E000": "Pokemon Violet",
@@ -20,7 +22,7 @@ def auto_folders():
 
 def platform_of(path):
     ext = os.path.splitext(path)[1].lower()
-    return "switch" if ext in SWITCH_EXT else "ds" if ext in DS_EXT else None
+    return "switch" if ext in SWITCH_EXT else "ds" if ext in DS_EXT else "gba" if ext in GBA_EXT else None
 
 
 def title_id_of(path):
@@ -36,7 +38,7 @@ def clean_title(path):
     stem = os.path.splitext(os.path.basename(path))[0]
     t = re.sub(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}", " ", stem)
     t = re.sub(r"[_.]+", " ", t)
-    t = re.sub(r"\b(v\d+(\s?\d+)*|nsp|xci|nds|update|base|dlc|nsw|switch|usa|eur|en)\b", " ", t, flags=re.I)
+    t = re.sub(r"\b(v\d+(\s?\d+)*|nsp|xci|nds|gba|update|base|dlc|nsw|switch|usa|eur|en)\b", " ", t, flags=re.I)
     t = re.sub(r"\s+", " ", t).strip(" -")
     t = re.sub(r"(?i)pok[eé]mon", "Pokemon", t)
     tid = title_id_of(path)
@@ -68,7 +70,14 @@ class Library:
     def add_game(self, path):
         path = os.path.abspath(path)
         if path in self.games or not platform_of(path): return False
-        self.games[path] = {"path": path, "title": clean_title(path), "platform": platform_of(path), "title_id": title_id_of(path),
+        title = clean_title(path)
+        if platform_of(path) == "gba":
+            try:
+                from .gba import read_header
+                h = read_header(path)
+                if h["supported"] and len(title) < 4: title = h["name"]
+            except OSError: pass
+        self.games[path] = {"path": path, "title": title, "platform": platform_of(path), "title_id": title_id_of(path),
                             "favorite": False, "playtime": 0, "last_played": None, "added": time.time()}
         return True
 
@@ -119,3 +128,8 @@ def fmt_playtime(sec):
 def fmt_when(ts):
     if not ts: return "Never"
     return time.strftime("%b %d, %I:%M %p", time.localtime(ts)).replace(" 0", " ")
+
+
+def sections(games):
+    """[(platform, label, [games])] in Switch, DS, GBA order - only platforms that have games."""
+    return [(p, label, [g for g in games if g["platform"] == p]) for p, label in PLATFORMS if any(g["platform"] == p for g in games)]

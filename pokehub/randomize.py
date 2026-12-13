@@ -1,63 +1,75 @@
-"""Bridges PokeHub's simple checkboxes to the real BDSP randomizer (bdsprand) and NDS randomizer (ndsrand) engines."""
-import os, random
+"""Every real option of the BDSP, NDS and GBA randomizer engines, presets, supported-games lists and share codes."""
+import base64, json, os, random, zlib
+from . import option_meta as M, gba as G
 
-SIMPLE = [("starters", "Starter Pokemon", "Pick random starters"),
-          ("wild", "Wild Pokemon", "Every wild battle is a surprise"),
-          ("trainers", "Trainer teams", "Gym Leaders, rivals and trainers get new teams"),
-          ("moves", "Level-up moves", "Pokemon learn different moves"),
-          ("items", "Shops & items", "Shuffle Poke Mart stock and items on the ground"),
-          ("abilities", "Abilities", "Random abilities (game-breaking ones banned)"),
-          ("types", "Types", "Random Pokemon types"),
-          ("tms", "TM compatibility", "Random which Pokemon can learn each TM"),
-          ("speed", "Quality of life", "BDSP: 60 FPS  |  DS: fastest text + always run")]
-DEFAULT_SIMPLE = {"starters": True, "wild": True, "trainers": True, "moves": False, "items": False, "abilities": False,
-                  "types": False, "tms": False, "speed": True}
-DIFFICULTIES = ["easy", "normal", "hard", "brutal"]
+PLATFORMS = {"switch": "Switch - Brilliant Diamond", "ds": "DS - Gen 4 / Gen 5", "gba": "GBA - Gen 3"}
+GROUPS = M.GROUPS
+SUPPORTED = {
+    "switch": [("Pokemon Brilliant Diamond (v1.0.0 ExeFS build)", "supported"),
+               ("Shining Pearl", "not supported yet")],
+    "ds": [("Pokemon Black 2 (US) and Boundless Black 2", "tested"), ("Pokemon White 2", "supported, not tested yet"),
+           ("Pokemon Black / White", "experimental"), ("Pokemon HeartGold / SoulSilver", "experimental"),
+           ("Pokemon Platinum", "experimental"), ("Pokemon Diamond / Pearl", "experimental")],
+    "gba": [(n, "new - tables found by verified signatures, not play-tested yet") for n in G.SUPPORTED.values()],
+}
 BDSP_REQUIRED = ("masterdatas", "personal_masterdatas", "ev_script")
 
 
-def random_seed():
-    return random.SystemRandom().randrange(1, 10 ** 9)
+def options_meta(platform):
+    """[{key, type, label, help, group, choices}] for every real engine option."""
+    if platform == "switch": return M.OPTIONS["bdsp"]
+    if platform == "ds": return M.OPTIONS["nds"]
+    return [dict(key=k, type=t, label=l, help=h, group=g, choices=c) for k, t, _d, l, h, g, c in G.OPTIONS]
 
 
-def _simple(s):
-    d = dict(DEFAULT_SIMPLE); d.update(s or {}); return d
+def defaults(platform):
+    if platform == "switch":
+        from bdsprand.options import Options
+        d = Options().to_dict()
+    elif platform == "ds":
+        from ndsrand import core
+        d = core.asdict(core.Options())
+    else: d = dict(G.DEFAULTS)
+    d.pop("seed", None); return d
 
 
-def bdsp_options(simple, seed, difficulty="normal"):
+def presets(platform):
+    if platform == "switch":
+        from bdsprand.options import PRESETS, preset
+        return {n: {k: v for k, v in preset(n).to_dict().items() if k != "seed"} for n in PRESETS}
+    if platform == "ds": return {n: {k: v for k, v in d.items() if k != "seed"} for n, d in M.NDS_PRESETS.items()}
+    return {n: {**G.DEFAULTS, **d} for n, d in G.PRESETS.items()}
+
+
+def random_seed(): return random.SystemRandom().randrange(1, 10 ** 9)
+
+
+def bdsp_options(opts, seed):
     from bdsprand.options import Options
-    s = _simple(simple); o = Options(); o.seed = int(seed)
-    o.starters = s["starters"]; o.wild_true_random = o.wild_tables = s["wild"]; o.trainers = s["trainers"]
-    o.moves_levelup = s["moves"]; o.shops = o.floor_items = s["items"]; o.random_abilities = s["abilities"]
-    o.random_types = s["types"]; o.tm_compat = "random" if s["tms"] else "off"; o.fps60 = s["speed"]
-    o.apply_difficulty(difficulty)
-    return o.normalized()
+    d = {**defaults("switch"), **(opts or {})}; d["seed"] = int(seed)
+    return Options.from_dict(d)
 
 
-def nds_options(simple, seed, difficulty="normal"):
+def nds_options(opts, seed):
     from ndsrand import core
-    s = _simple(simple); d = core.asdict(core.Options())
-    d.update(seed=int(seed), starters=s["starters"], trainers=s["trainers"], moves_levelup=s["moves"], shops=s["items"],
-             field_items=s["items"], random_abilities=s["abilities"], random_types=s["types"], random_tm_compat=s["tms"],
-             fastest_text=s["speed"], always_run=s["speed"], difficulty=difficulty, spoiler_log=True)
+    d = {**defaults("ds"), **(opts or {})}; d["seed"] = int(seed)
+    if isinstance(d.get("starter_custom"), str): d["starter_custom"] = [x.strip() for x in d["starter_custom"].split(",") if x.strip()]
     return core.Options.from_dict(d)
 
 
 def check_bdsp_dump(folder):
-    """(found_dict, missing_required) for a RomFS/ExeFS dump folder."""
     from bdsprand.detect import detect
     if not folder or not os.path.isdir(folder): return {}, list(BDSP_REQUIRED)
     f = detect([folder], scan_encount=False)
     return f, [k for k in BDSP_REQUIRED if k not in f]
 
 
-def run_bdsp(dump_folder, simple, seed, ryujinx_dir, difficulty="normal", progress=print):
-    """Randomize Brilliant Diamond straight into <Ryujinx>/mods/contents/0100000011d90000/BDSP_Randomizer."""
+def run_bdsp(dump_folder, opts, seed, ryujinx_dir, progress=print):
     from bdsprand.randomizer import randomize
     found, missing = check_bdsp_dump(dump_folder)
     if missing: raise FileNotFoundError("Your game dump is missing: " + ", ".join(missing) + ". In Ryujinx right-click Brilliant Diamond > Extract Data > RomFS (and ExeFS).")
-    o = bdsp_options(simple, seed, difficulty)
-    mod, written = randomize([dump_folder], o, ryujinx=True, ryujinx_path=ryujinx_dir, progress=progress)
+    o = bdsp_options(opts, seed)
+    mod, _written = randomize([dump_folder], o, ryujinx=True, ryujinx_path=ryujinx_dir, progress=progress)
     return mod, o.code()
 
 
@@ -66,26 +78,38 @@ def nds_output_path(rom, seed, out_dir=None):
     return os.path.join(out_dir or os.path.dirname(os.path.abspath(rom)), f"{stem} [Random {seed}].nds")
 
 
-def run_nds(rom, simple, seed, difficulty="normal", out_dir=None, log=print):
-    """Randomize a .nds ROM; the new ROM is saved next to the original (original is never touched)."""
+def run_nds(rom, opts, seed, out_dir=None, log=print):
     from ndsrand.cli import run
     from ndsrand import core
-    out = nds_output_path(rom, seed, out_dir)
-    o = nds_options(simple, seed, difficulty)
+    out = nds_output_path(rom, seed, out_dir); o = nds_options(opts, seed)
     run(o, rom, out, log=log)
     return out, core.settings_code(o)
 
 
-def share_text(system, seed, simple, difficulty):
-    on = [k for k, *_ in SIMPLE if _simple(simple).get(k)]
-    return f"PokeHub seed {seed} | {system} | {difficulty} | " + ",".join(on)
+def run_gba(rom, opts, seed, out_dir=None, log=print):
+    out, _s = G.run(rom, {**G.DEFAULTS, **(opts or {}), "seed": int(seed)}, out_dir, log)
+    return out, share_code("gba", seed, opts)
 
 
-def parse_share_text(text):
-    """Inverse of share_text -> (seed, simple, difficulty) or None."""
+def share_code(platform, seed, opts):
+    """One copy-paste code with platform + seed + every option (PHR1-...)."""
+    raw = zlib.compress(json.dumps({"p": platform, "s": int(seed), "o": opts or {}}, sort_keys=True, separators=(",", ":")).encode(), 9)
+    return "PHR1-" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def parse_share_code(code):
+    """(platform, seed, options) or None. Also accepts the engines' own BDSR1- / NDSR1- codes."""
+    code = (code or "").strip()
     try:
-        parts = [p.strip() for p in text.split("|")]
-        seed = int(parts[0].split()[-1]); diff = parts[2].lower(); on = set(parts[3].split(","))
-        return seed, {k: k in on for k, *_ in SIMPLE}, diff if diff in DIFFICULTIES else "normal"
-    except (ValueError, IndexError):
+        if code.startswith("PHR1-"):
+            b = code[5:]; d = json.loads(zlib.decompress(base64.urlsafe_b64decode(b + "=" * (-len(b) % 4))))
+            return d["p"], int(d["s"]), d["o"]
+        if code.startswith("BDSR1-"):
+            from bdsprand.options import Options
+            d = Options.from_code(code).to_dict(); s = d.pop("seed"); return "switch", s, d
+        if code.startswith("NDSR1-"):
+            from ndsrand import core
+            d = core.asdict(core.options_from_code(code)); s = d.pop("seed"); return "ds", s, d
+    except Exception:
         return None
+    return None

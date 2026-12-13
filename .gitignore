@@ -17,3 +17,9 @@ title.keys
 *.dsv
 *.zip
 firmware/
+
+*.gba
+*.srm
+*.dsv
+shot.py
+pokehub/_crash_endpoint.py

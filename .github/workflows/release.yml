@@ -27,12 +27,25 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt pyinstaller
       - run: pytest -q
+      - name: Write crash endpoint (from secrets, not logged)
+        shell: python
+        env:
+          POKEHUB_CRASH_WEBHOOK_URL: ${{ secrets.POKEHUB_CRASH_WEBHOOK_URL }}
+          POKEHUB_CRASH_WEBHOOK_SECRET: ${{ secrets.POKEHUB_CRASH_WEBHOOK_SECRET }}
+        run: |
+          import os
+          u = os.environ.get("POKEHUB_CRASH_WEBHOOK_URL", "") or ""
+          k = os.environ.get("POKEHUB_CRASH_WEBHOOK_SECRET", "") or ""
+          if not (u and k): u = k = ""
+          with open(os.path.join("pokehub", "_crash_endpoint.py"), "w", encoding="utf-8") as f:
+              f.write("WEBHOOK_URL = %r\nWEBHOOK_SECRET = %r\n" % (u, k))
+          print("crash endpoint configured:", bool(u))
       - name: PyInstaller
         run: >
           pyinstaller --noconfirm --clean --onefile --windowed --name PokeHub
           --paths pokehub/coop
           --hidden-import relay_server --hidden-import coop_logic --hidden-import coop_shared --hidden-import coop_data --hidden-import bdsp_coop_setup
-          --collect-submodules bdsprand --collect-submodules ndsrand --collect-all UnityPy --collect-all archspec --collect-all ndspy
+          --collect-submodules bdsprand --collect-submodules ndsrand --collect-all UnityPy --collect-all archspec --collect-all ndspy --collect-all PIL --collect-all py7zr --collect-all pyzstd --collect-all pyppmd --collect-all pybcj --collect-all multivolumefile --collect-all inflate64 --collect-all Cryptodome --collect-all brotli --hidden-import PIL._tkinter_finder --hidden-import pokehub._crash_endpoint --collect-submodules pokehub
           --add-data "pokehub/coop/payload;pokehub/coop/payload"
           PokeHub.py
       - name: Smoke test exe

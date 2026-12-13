@@ -1,35 +1,47 @@
 # PokeHub
 
-**One app for all your Pokemon games.** Switch + DS game library, the BDSP and NDS randomizers, a Ryujinx mod manager with one-click profiles, automatic save backups with save slots, and the full BDSP Co-op v0.4.1 hub, in one Windows `PokeHub.exe`.
+**One app for all your Pokemon games.** Switch, DS and Game Boy Advance games in one cover-art library, with the BDSP, NDS and Gen 3 randomizers built in, emulators that play right inside the app, co-op for every platform, save backups and Discord Rich Presence.
 
 **[Download PokeHub.exe](https://github.com/fleu0411/poke-hub/releases/latest/download/PokeHub.exe)** · [Website](https://fleu0411.github.io/poke-hub/)
 
-> No games, ROMs, Switch firmware or keys are included or downloaded, ever. You use your own.
+> PokeHub never includes or downloads games, ROMs, BIOS, Switch firmware or keys. Use your own legally dumped copies.
 
-## Quick start
-1. Double-click **PokeHub.exe**. If SmartScreen warns you, click *More info*, then *Run anyway* (the exe is unsigned).
-2. **Library** tab: click **Auto-Find My Games**, or **Add Games Folder...**.
-3. Pick a game and press **PLAY**. Ryujinx opens `.nsp`/`.xci` files and melonDS or DeSmuME opens `.nds` files. Your save is backed up before and after every session.
+## Features
 
-No emulator yet? Go to **Settings** and click **Download & Install** next to melonDS. For Ryujinx, the button opens the official download page if no automatic download is available.
+- **Library with covers**: games are split into Nintendo Switch, Nintendo DS and Game Boy Advance sections. Covers come from the DS ROM's own icon, libretro box art (downloaded in the background and cached) or a generated cover. Right-click > Set Custom Picture to use your own. There's search, filters (All / Switch / DS / GBA / Favorites) and a big Play button.
+- **Now Playing, inside the app**: Ryujinx, melonDS/DeSmuME and mGBA/VBA-M are docked into PokeHub on Windows. The top bar has Settings & Controls, Backup Save, Fullscreen (Esc exits), Pop Out/Dock and Stop Emulation. Stop Emulation closes the emulator safely, backs up your save and logs your playtime.
+- **Co-op sidebar**: a resizable, dockable co-op panel next to the game while you play.
+- **Full randomizer settings**: every real option of each engine, grouped into Starters, Wild Encounters, Trainers & Bosses, Pokemon Attributes, Moves & Movesets, Items/Static/Gift and Quality of Life. There are presets, and one share code holds the seed plus every setting.
+- **Native emulator settings**: change graphics, audio/system and controls for Ryujinx (Config.json, with GPU presets, automatic backup and Undo), melonDS (toml/ini) and mGBA (config.ini) right in PokeHub. Settings PokeHub doesn't know about are kept.
+- **Co-op for every platform**:
+  - **Switch BDSP Live Overworld**: see each other in the game, plus trades, gifts and Soul-Link.
+  - **DS/GBA Co-op & Soul-Link**: a room server shows your partner's game, badges and saves live. It also syncs your Soul-Link pairs (when one of you marks a Pokemon as fainted, the other is told) and sends quick pings. There are also helpers for melonDS local multiplayer and the mGBA link cable.
+- **One-click emulators**: official open-source melonDS and mGBA downloads. Existing Ryujinx, melonDS, DeSmuME, mGBA and VBA-M installs are found automatically.
+- **Saves**: automatic backups before every session, plus restore and named slots (Switch, DS .sav/.dsv, GBA .sav/.srm).
+- **Discord Rich Presence**: shows "Playing <game>" while you play. Turn it on and paste your Discord application ID in Settings > General.
 
-## Tabs
-| Tab | What it does |
-|---|---|
-| **Library** | Scans for `.nsp` / `.xci` (SWITCH) and `.nds` (DS). Has clean titles, search, a system filter, favorites, playtime and last played (stored in `~/PokeHub/library.json`). Each game has buttons for Play, Randomize, Mods, Saves and Open Folder. |
-| **Randomizer** | Switch: runs the BDSP randomizer engine on your Brilliant Diamond RomFS/ExeFS dump and installs the result straight into Ryujinx as `BDSP_Randomizer`. DS: runs the NDS randomizer engine and saves `<game> [Random <seed>].nds` next to your original, which is left untouched, then adds the new file to the Library. Simple checkboxes, difficulty, seed, **Copy Seed for Brother** and **Paste Brother's Seed**. |
-| **Mods & Profiles** | Turns Ryujinx mods on and off: off mods are moved to `mods/pokehub_disabled`, and `games/<id>/mods.json` is kept in sync. Profiles: Vanilla, Co-op, Randomized, Randomized + Co-op, plus your own. **Export Setup for Brother (.zip)** and **Import Setup from Brother** share settings only. |
-| **Co-op** | The BDSP Co-op v0.4.1 hub. Host or join, **Start Host Server**, **Install Co-op to Ryujinx** (installs the v0.4.1 `subsdk9` and `libbdsp_coop.nro`) and **Open Live Co-op Dashboard** (live party and feed, Sinnoh Map, Shared PC Box, Soul-Link, Gift, Trade, Warp). Warns you when two players share a name. |
-| **Saves** | Finds Ryujinx saves through Ryujinx's save index, and DS `.sav` / `.dsv` files. Timestamped backups go in `~/PokeHub/save_backups/`. **Restore** and **Switch Slot** always back up the current save first. Named save slots let you keep separate runs. |
-| **Settings** | Auto-detects Ryujinx, its data folder (including portable installs), melonDS and DeSmuME. Shows whether your own prod.keys and firmware are present. One-click graphics presets for Vulkan, shader cache, VSync and 1x/2x/3x resolution, with `Config.json` backed up first, plus a PS4 controller tip. |
+- **Crash reports**: if PokeHub crashes, a crash log is saved to \`PokeHub/logs\` and sent automatically to the developer so it can be fixed. The report has the PokeHub version, OS, Python version, the page you were on and the error traceback. Your user name and home folder are removed first.
 
-Run `PokeHub.exe --relay 27015` to start a headless co-op host.
+## Supported games (randomizers)
 
-## Development
+| Randomizer | Game | Status |
+|---|---|---|
+| Switch (BDSP) | Pokemon Brilliant Diamond v1.0.0 | Supported |
+| Switch (BDSP) | Shining Pearl | Not supported yet |
+| DS (Gen 4/5) | Pokemon Black 2 (US), Boundless | Tested |
+| DS (Gen 4/5) | Pokemon White 2 | Supported, untested |
+| DS (Gen 4/5) | Black/White, HeartGold/SoulSilver, Platinum, Diamond/Pearl | Experimental |
+| GBA (Gen 3) | FireRed, LeafGreen, Emerald, Ruby, Sapphire (US) | New: wild Pokemon, stats, types, abilities, evolutions and catch/EXP rates. Starters, trainers and movesets aren't included yet |
+
+The GBA randomizer checks the ROM header and writes a new `<game> [Random <seed>].gba`. Your original file is never changed.
+
+## Build from source
+
 ```
-pip install -r requirements-dev.txt
-xvfb-run -a pytest -q        # or plain pytest on Windows
+pip install -r requirements.txt
 python PokeHub.py
-build_windows.bat            # -> dist\PokeHub.exe
 ```
-Bundled engines: `bdsprand/` from [bdsp-randomizer](https://github.com/fleu0411/bdsp-randomizer), `ndsrand/` from the NDS randomizer, and `pokehub/coop/` from [bdsp-coop](https://github.com/fleu0411/bdsp-coop) v0.4.1 (the open-source Skyline `subsdk9` loader and the co-op plugin). New platforms such as 3DS are planned. Each platform is a file extension plus an emulator entry in `library.py`, `launcher.py` and `paths.py`.
+
+Windows build: `build_windows.bat` (PyInstaller). Tests: `pip install -r requirements-dev.txt && pytest`.
+
+MIT licensed. Not affiliated with Nintendo, Game Freak or The Pokemon Company.

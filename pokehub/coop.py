@@ -24,7 +24,7 @@ def duplicate_warning(players):
     rooms = {}
     for room, _s, name in players: rooms.setdefault(room, []).append(name)
     d = [n for names in rooms.values() for n in duplicate_names(names)]
-    return (f"Two players are both named '{d[0]}' - give each player a different name (e.g. Connor / Bro) and Install again, "
+    return (f"Two players are both named '{d[0]}' - give each player a different name (e.g. Player 1 / Player 2) and Install again, "
             "or Warp and Gift can go to the wrong person.") if d else ""
 
 
