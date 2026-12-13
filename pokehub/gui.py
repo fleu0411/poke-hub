@@ -6,6 +6,7 @@ from tkinter import ttk, filedialog, messagebox
 from . import VERSION
 from . import paths as P, library as LIB, launcher as LA, saves as SV, mods as MD, randomize as RZ, emulators as EM
 from . import art, emusettings as ES, embedder as EMB, discord_rpc as DRPC, roomcoop as RC, crashlog as CL
+from . import invite as INV, upnp as UPNP, sprites as SPR, party as PT, overworld as OW, gba_overworld as GBO, nds_overworld as NDO
 from .ui import *  # noqa: F401,F403  (palette + widgets)
 from . import ui as U
 
@@ -30,6 +31,7 @@ class PokeHubApp:
         except Exception: pass
         self.library = LIB.Library(); self.saves = SV.SaveManager(self.settings)
         self.q = queue.Queue(); self.server = None; self.popup = None; self.room_server = None; self.room_client = None
+        self._sprite_loading, self._party_sig, self.sprite_photos = set(), {}, {}
         self.photos, self.loading, self.fetched = {}, set(), set(); self.session = None; self.cols = 0
         self.presence = DRPC.Presence(self.settings.get("discord_client_id"), self.settings.get("discord_rpc_enabled"))
         self.root = root or tk.Tk(); r = self.root
@@ -299,16 +301,17 @@ class PokeHubApp:
         self.np_pane.add(self.viewport, stretch="always", minsize=320)
         self.emb = None
 
-    def play(self, g):
+    def play(self, g, settings=None):
         if self.session:
             if not messagebox.askyesno("Already playing", f"Stop {self.session['game']['title']} and start {g['title']}?", parent=self.root): return
             self.stop_game()
-        try: proc = LA.start(g, self.settings, self.saves)
+        settings = settings or self.settings
+        try: proc = LA.start(g, settings, self.saves)
         except LA.LaunchError as e:
             if messagebox.askyesno("Emulator needed", f"{e}\n\nOpen Settings now?", parent=self.root): self.show("settings")
             return
         except OSError as e: self.error(f"Couldn't start the emulator: {e}"); return
-        emu = LA.emulator_name(g, self.settings)
+        emu = LA.emulator_name(g, settings)
         self.session = {"game": g, "proc": proc, "start": time.time(), "emu": emu, "tries": 0}
         tag, color, _ = PLAT[g["platform"]]
         self.np_badge.configure(text=f" {tag} ", bg=color); self.np_title.configure(text=g["title"])
@@ -410,11 +413,15 @@ class PokeHubApp:
         top = tk.Frame(sb, bg=CARD); top.pack(fill="x")
         tk.Label(top, text="Live Co-op", bg=CARD, fg=FG, font=f(13, True)).pack(side="left")
         button(top, "Pop Out", self.coop_popout, "secondary", "sm").pack(side="right")
-        tk.Frame(sb, bg=LINE, height=1).pack(fill="x", pady=10)
+        tk.Frame(sb, bg=LINE, height=1).pack(fill="x", pady=8)
         self.sb_status = wrap(tk.Label(sb, text="", bg=CARD, fg=MUTED, font=f(9), anchor="w", justify="left", wraplength=280)); self.sb_status.pack(fill="x")
-        tk.Label(sb, text="ACTIVITY", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(12, 4))
-        self.sb_feed = tk.Listbox(sb, bg=CARD2, fg=FG, font=f(9), relief="flat", highlightthickness=0, height=10, activestyle="none"); self.sb_feed.pack(fill="both", expand=True)
-        pr = tk.Frame(sb, bg=CARD); pr.pack(fill="x", pady=(10, 0))
+        tk.Label(sb, text="LIVE MAP", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(8, 2))
+        self.sb_radar = tk.Canvas(sb, height=150, bg="#0b0e14", highlightthickness=0); self.sb_radar.pack(fill="x")
+        tk.Label(sb, text="PARTNER'S PARTY", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(8, 2))
+        self.sb_party = tk.Frame(sb, bg=CARD); self.sb_party.pack(fill="x")
+        tk.Label(sb, text="ACTIVITY", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(8, 2))
+        self.sb_feed = tk.Listbox(sb, bg=CARD2, fg=FG, font=f(9), relief="flat", highlightthickness=0, height=5, activestyle="none"); self.sb_feed.pack(fill="both", expand=True)
+        pr = tk.Frame(sb, bg=CARD); pr.pack(fill="x", pady=(8, 0))
         for i, p in enumerate(RC.PINGS[:4]):
             button(pr, p, lambda p=p: self.room_ping(p), "secondary", "sm").grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)
         pr.columnconfigure(0, weight=1); pr.columnconfigure(1, weight=1)
@@ -426,21 +433,24 @@ class PokeHubApp:
     def update_sidebar(self):
         if not self.session or not hasattr(self, "sb_status"): return
         try:
-            if self.session["game"]["platform"] == "switch":
+            plat = self.session["game"]["platform"]; pn, pm = self.partner_info() if plat == self.cplat.value else (None, {})
+            me = None; feed = []
+            if plat == "switch":
                 ps = self.server.players() if self.server else []
-                txt = (f"Hosting on {self.lan}:{self.server.port}\nPlayers: " + (", ".join(n for _r, _s, n in ps) or "waiting...")) if self.server else \
-                      "Switch BDSP overworld co-op.\nStart hosting on the Co-op page (or Pop Out for the full dashboard: party, map, box, gifts, trades)."
-                feed = []
+                txt = ("Room live - players: " + (", ".join(n for _r, _s, n in ps) or "waiting...")) if self.server else \
+                      ("Joined your partner's room - you'll see each other in the overworld." if getattr(self, "joined_switch", False) else "Not in a co-op room (Co-op page).")
                 if self.popup:
                     try: feed = self.popup.dash.feed[-60:]
                     except Exception: feed = []
             else:
+                st = self.bridge.read(); me = st["pos"] if st else None
                 stt = self.room_client.state if self.room_client else {}
-                mem = stt.get("members", {})
-                txt = ("Room " + self.room_client.room + "\n" + "\n".join(f"{n}: {m.get('game', '?')}  {m.get('trainer', '')} {('badges ' + str(m.get('badges'))) if m.get('badges') else ''}" for n, m in mem.items())) if self.room_client else \
-                      "Not in a co-op room. Join one on the Co-op page to see your partner here."
+                txt = (f"With {pn}: {pm.get('game', '?')}" + (f"  \u00B7 badges {pm['badges']}" if pm.get("badges") else "")) if pn else \
+                      ("Waiting for your partner\u2026" if self.room_client else "Not in a co-op room. Create or join one on the Co-op page.")
                 feed = stt.get("feed", [])[-60:] + [("\u2620 " if p["dead"] else "\u21C4 ") + f"{p['a']} / {p['b']} ({p['route']})" for p in stt.get("pairs", [])]
             self.sb_status.configure(text=txt)
+            self.draw_radar(me, pm.get("pos") if pn else None, pn or "Partner")
+            self.render_party(self.sb_party, pm.get("party", []) if pn else [], 32)
             if list(self.sb_feed.get(0, "end")) != feed:
                 self.sb_feed.delete(0, "end")
                 for x in feed: self.sb_feed.insert("end", x)
@@ -692,7 +702,7 @@ class PokeHubApp:
         p = filedialog.asksaveasfilename(title="Save setup bundle", defaultextension=".zip", initialfile="PokeHub_Setup_Bundle.zip", filetypes=[("Zip", "*.zip")], parent=self.root)
         if not p: return
         m = self.mm(); _, active = m.profiles(); st = self.rand_state(); st.pop("all", None)
-        MD.export_bundle(p, m.enabled_mods(), active, st, self.coop_values()); self.say(f"Saved {os.path.basename(p)}.", OK)
+        MD.export_bundle(p, m.enabled_mods(), active, st, self.coop_values()); self.say(f"Saved {os.path.basename(p)}." + (" Your partner still needs the room password." if self.invite else ""), OK)
 
     def import_bundle(self):
         p = filedialog.askopenfilename(title="Pick a PokeHub setup bundle", filetypes=[("Zip", "*.zip")], parent=self.root)
@@ -704,8 +714,8 @@ class PokeHubApp:
             self.ropts[r["platform"]].update(r.get("options") or {}); self.rplat.set(r["platform"]); self.on_rplat()
         if r.get("seed"): self.seed_var.set(str(r["seed"]))
         c = d.get("coop") or {}
-        if c.get("room"): self.c_vars["room"].set(c["room"])
-        if c.get("mode") == "host": self.c_mode.set("join"); self.on_cmode()
+        if c.get("platform") in ("switch", "ds", "gba"): self.cplat.set(c["platform"], True)
+        if c.get("invite"): self.j_code.set(c["invite"])
         prof = d.get("profile"); m = self.mm(); profs, _ = m.profiles()
         if prof and prof not in profs and d.get("enabled_mods"): profs[prof] = d["enabled_mods"]; m._save_profiles(profs, None)
         self.refresh_profiles(); self.say("Imported the setup bundle: seed, settings, room" + (f" and profile '{prof}'" if prof else "") + ".", OK)
@@ -714,111 +724,217 @@ class PokeHubApp:
     def build_coop(self):
         from . import coop as C
         self.C = C; t = self.pages["coop"]; cs = self.settings["coop"]
-        header(t, "Co-op", "Play with a friend. Pick your platform, then one of you hosts and the other joins.")
-        self.cplat = Segmented(t, [("switch", "Switch \u00B7 BDSP Live Overworld"), ("ds", "DS \u00B7 Co-op & Soul-Link"), ("gba", "GBA \u00B7 Co-op & Soul-Link")],
+        header(t, "Co-op", "Play together in 3 easy steps. No IP addresses - just an invite code and a password.")
+        self.lan = INV.lan_ip(); self.pub_ip = None; self.invite = ""; self.hosting = False; self.upnp_msg = ""
+        self.bridge = OW.Bridge(); self._party_cache = {}; self.sprite_photos = {}; self._sent_pos = None; self._sent_party = None
+        sc = Scroll(t); sc.pack(fill="both", expand=True); body = sc.inner
+        s1 = tk.Frame(body, bg=BG); s1.pack(fill="x")
+        tk.Label(s1, text="1  Pick your game", bg=BG, fg=FG, font=f(13, True)).pack(side="left", padx=(0, 14))
+        self.cplat = Segmented(s1, [("switch", "Switch (BDSP)"), ("ds", "DS (Gen 4/5)"), ("gba", "GBA (Gen 3)")],
                                lambda k: self.on_cplat(), cs.get("platform", "switch"), {"switch": SWITCH, "ds": DS, "gba": GBA})
-        self.cplat.pack(anchor="w", pady=(0, 14))
-        cols = tk.Frame(t, bg=BG); cols.pack(fill="both", expand=True)
-        left = tk.Frame(cols, bg=BG); left.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        c1 = card(left, "1. Who are you?"); c1.pack(fill="x")
-        self.c_mode = tk.StringVar(value=cs.get("mode", "host"))
-        mr = tk.Frame(c1, bg=CARD); mr.pack(fill="x", pady=(0, 8))
-        radio(mr, "I'm hosting", self.c_mode, "host", command=self.on_cmode).pack(side="left", padx=(0, 20))
-        radio(mr, "I'm joining", self.c_mode, "join", command=self.on_cmode).pack(side="left")
-        form = tk.Frame(c1, bg=CARD); form.pack(fill="x"); self.c_vars = {}
-        for i, (lbl, key, hint) in enumerate((("Your name", "name", "Different from your partner's"), ("Room code", "room", "Same for both, up to 8 letters"),
-                                              ("Host's IP", "ip", "Joining? The IP your partner reads to you"), ("Port", "port", "Leave as is"))):
-            tk.Label(form, text=lbl, bg=CARD, fg=FG, font=f(10, True)).grid(row=i, column=0, sticky="w", pady=4)
-            v = tk.StringVar(value=str(cs.get(key, ""))); self.c_vars[key] = v
-            e = entry(form, v, 20); e.grid(row=i, column=1, sticky="w", padx=10, ipady=3)
-            if key == "ip": self.ip_entry = e
-            tk.Label(form, text=hint, bg=CARD, fg=MUTED, font=f(8)).grid(row=i, column=2, sticky="w")
-        self.lan = C.lan_ip()
-        tk.Label(c1, text=f"Your IP:  {self.lan}", bg=CARD, fg=OK, font=f(12, True), anchor="w").pack(fill="x", pady=(10, 0))
-        c2 = card(left, "2. Go!"); c2.pack(fill="x", pady=(14, 0)); self.c_actions = c2
-        self.c_status = wrap(tk.Label(c2, text="", bg=CARD, fg=MUTED, font=f(9), anchor="w", justify="left", wraplength=400))
-        self.c_warn = wrap(tk.Label(c2, text="", bg=CARD, fg=WARN, font=f(9, True), anchor="w", justify="left", wraplength=400))
-        self.c_right = tk.Frame(cols, bg=BG); self.c_right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self.cplat.pack(side="left")
+        tk.Label(body, text="2  Create a room, or join your partner's", bg=BG, fg=FG, font=f(13, True), anchor="w").pack(fill="x", pady=(18, 8))
+        two = tk.Frame(body, bg=BG); two.pack(fill="x"); two.columnconfigure(0, weight=1, uniform="c"); two.columnconfigure(1, weight=1, uniform="c")
+        h = card(two, "Create a Room", "Pick a password, start the room, send your partner the invite code."); h.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self.h_name, self.h_pw = tk.StringVar(value="Player 1"), tk.StringVar()
+        for lbl, v, show in (("Your name", self.h_name, ""), ("Room password", self.h_pw, "\u2022")):
+            tk.Label(h, text=lbl, bg=CARD, fg=FG, font=f(10, True), anchor="w").pack(fill="x")
+            entry(h, v, 28, show=show).pack(fill="x", ipady=4, pady=(2, 8))
+        self.host_btn = button(h, "\u25B6  Start Room", self.toggle_host, "play", "lg"); self.host_btn.pack(fill="x", pady=(4, 0))
+        self.inv_box = tk.Frame(h, bg=CARD2, padx=12, pady=10)
+        tk.Label(self.inv_box, text="INVITE CODE", bg=CARD2, fg=DIM, font=f(8, True), anchor="w").pack(fill="x")
+        self.inv_lbl = tk.Label(self.inv_box, text="", bg=CARD2, fg=GOLD, font=f(14, True), anchor="w"); self.inv_lbl.pack(fill="x")
+        ir = tk.Frame(self.inv_box, bg=CARD2); ir.pack(fill="x", pady=(6, 0))
+        button(ir, "Copy Invite", self.copy_invite, "primary", "sm").pack(side="left")
+        self.room_pill = tk.Label(ir, text="", bg=CARD2, fg=OK, font=f(9, True)); self.room_pill.pack(side="left", padx=10)
+        self.inv_note = wrap(tk.Label(self.inv_box, text="", bg=CARD2, fg=MUTED, font=f(8), anchor="w", justify="left", wraplength=320)); self.inv_note.pack(fill="x", pady=(6, 0))
+        j = card(two, "Join a Room", "Type the invite code and password your partner sent you."); j.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self.j_name, self.j_code, self.j_pw = tk.StringVar(value="Player 2"), tk.StringVar(), tk.StringVar()
+        for lbl, v, show in (("Your name", self.j_name, ""), ("Invite code", self.j_code, ""), ("Password", self.j_pw, "\u2022")):
+            tk.Label(j, text=lbl, bg=CARD, fg=FG, font=f(10, True), anchor="w").pack(fill="x")
+            entry(j, v, 28, show=show).pack(fill="x", ipady=4, pady=(2, 8))
+        self.join_btn = button(j, "Join Room", self.toggle_join, "primary", "lg"); self.join_btn.pack(fill="x", pady=(4, 0))
+        self.c_status = wrap(tk.Label(body, text="", bg=BG, fg=MUTED, font=f(10, True), anchor="w", justify="left", wraplength=700)); self.c_status.pack(fill="x", pady=(10, 0))
+        self.c_warn = wrap(tk.Label(body, text="", bg=BG, fg=WARN, font=f(9, True), anchor="w", justify="left", wraplength=700)); self.c_warn.pack(fill="x")
+        tk.Label(body, text="3  Play together", bg=BG, fg=FG, font=f(13, True), anchor="w").pack(fill="x", pady=(16, 8))
+        self.play_card = card(body); self.play_card.pack(fill="x")
+        self.partner_card = card(body, "Your partner"); self.partner_card.pack(fill="x", pady=(14, 0))
+        self.partner_lbl = wrap(tk.Label(self.partner_card, text="Not connected yet.", bg=CARD, fg=FG, font=f(10), anchor="w", justify="left", wraplength=700)); self.partner_lbl.pack(fill="x")
+        self.partner_party = tk.Frame(self.partner_card, bg=CARD); self.partner_party.pack(fill="x", pady=(8, 0))
+        self.adv_btn = button(body, "Advanced & Tools \u25B8", self.toggle_adv, "ghost", "sm"); self.adv_btn.pack(anchor="w", pady=(16, 0))
+        self.adv = tk.Frame(body, bg=BG); self.c_vars = {}
+        a1 = card(self.adv, "Manual IP (LAN / custom setups)"); a1.pack(fill="x", pady=(8, 0))
+        g = tk.Frame(a1, bg=CARD); g.pack(fill="x")
+        for i, (lbl, key, val) in enumerate((("Host IP", "ip", ""), ("Port", "port", ""))):
+            tk.Label(g, text=lbl, bg=CARD, fg=FG, font=f(10, True)).grid(row=0, column=i * 2, sticky="w", padx=(0, 8))
+            v = tk.StringVar(value=val); self.c_vars[key] = v; entry(g, v, 16).grid(row=0, column=i * 2 + 1, sticky="w", padx=(0, 18), ipady=3)
+        button(g, "Join by IP", self.join_manual, "secondary", "sm").grid(row=0, column=4)
+        tk.Label(a1, text=f"Your LAN IP: {self.lan}   (same Wi-Fi: the invite code already works)", bg=CARD, fg=MUTED, font=f(9), anchor="w").pack(fill="x", pady=(8, 0))
+        self.tools = card(self.adv, "Tools, Soul-Link & feed"); self.tools.pack(fill="x", pady=(10, 0))
         self.on_cplat()
+
+    def coop_values(self):
+        """What a setup bundle shares: platform + invite code (never the password)."""
+        return {"platform": self.cplat.value, "invite": self.invite, "name": self.h_name.get() if self.hosting else self.j_name.get()}
+
+    def toggle_adv(self):
+        if self.adv.winfo_ismapped(): self.adv.pack_forget(); self.adv_btn.configure(text="Advanced & Tools \u25B8")
+        else: self.adv.pack(fill="x", after=self.adv_btn); self.adv_btn.configure(text="Advanced & Tools \u25BE")
+
+    def coop_port(self):
+        try: return int(self.c_vars["port"].get())
+        except (ValueError, KeyError): return INV.DEFAULT_PORTS[self.cplat.value]
 
     def on_cplat(self):
         p = self.cplat.value; self.settings["coop"]["platform"] = p
-        if p != "switch" and self.c_vars["port"].get() == "27015": self.c_vars["port"].set("27016")
-        if p == "switch" and self.c_vars["port"].get() == "27016": self.c_vars["port"].set("27015")
-        for w in list(self.c_actions.winfo_children())[2:]: w.pack_forget()
-        for w in self.c_right.winfo_children(): w.destroy()
-        a = self.c_actions
+        if not self.c_vars["port"].get() or self.c_vars["port"].get() in ("27015", "27016"): self.c_vars["port"].set(str(INV.DEFAULT_PORTS[p]))
+        pc = self.play_card
+        for w in pc.winfo_children(): w.destroy()
+        for w in self.tools.winfo_children()[2:]: w.destroy()
+        games = [g for g in self.library.list("", False, p)]
+        self.coop_game = tk.StringVar(value=games[0]["title"] if games else "")
+        self._coop_games = {g["title"]: g for g in games}
         if p == "switch":
-            self.srv_btn = button(a, "Start Host Server", self.toggle_server, "secondary"); self.srv_btn.pack(fill="x", pady=(0, 6))
-            button(a, "Install Co-op to Ryujinx", self.install_coop, "switch", "lg").pack(fill="x", pady=(0, 6))
-            button(a, "Open Live Co-op Dashboard", self.open_dashboard).pack(fill="x")
-            info = card(self.c_right, "BDSP Live Overworld Co-op", f"v{self.C.VERSION} plugin - you see each other walking around Sinnoh in real time.")
-            info.pack(fill="both", expand=True)
-            for x, y in (("See each other", "Live avatars in the overworld"), ("Live Party & Feed", "Both teams, HP and shinies"), ("Sinnoh Map", "Where you both are"),
-                         ("Shared PC Box", "Pass Pokemon to each other"), ("Gift, Trade & Warp", "Items, safe trades, teleport to your partner"), ("Soul-Link", "Linked catches for Nuzlockes")):
-                r = tk.Frame(info, bg=CARD); r.pack(fill="x", pady=3)
-                tk.Label(r, text="\u2713", bg=CARD, fg=OK, font=f(11, True)).pack(side="left", anchor="n", padx=(0, 8))
-                tx = tk.Frame(r, bg=CARD); tx.pack(side="left", fill="x")
-                tk.Label(tx, text=x, bg=CARD, fg=FG, font=f(10, True), anchor="w").pack(fill="x"); tk.Label(tx, text=y, bg=CARD, fg=MUTED, font=f(9), anchor="w").pack(fill="x")
+            tk.Label(pc, text="Brilliant Diamond live overworld co-op: you see each other walking around Sinnoh, with party, map, PC box, gifts and trades.",
+                     bg=CARD, fg=MUTED, font=f(9), anchor="w", justify="left", wraplength=700).pack(fill="x")
+            r = tk.Frame(pc, bg=CARD); r.pack(fill="x", pady=(10, 0))
+            button(r, "\u25B6  Launch Co-op", self.coop_launch, "switch", "lg").pack(side="left")
+            button(r, "Open Live Co-op Dashboard", self.open_dashboard, "secondary").pack(side="left", padx=8)
         else:
-            self.room_srv_btn = button(a, "Start Room Server", self.toggle_room_server, "secondary"); self.room_srv_btn.pack(fill="x", pady=(0, 6))
-            self.room_btn = button(a, "Join Room", self.toggle_room, p, "lg"); self.room_btn.pack(fill="x", pady=(0, 6))
-            button(a, "Multiplayer Helper (" + ("melonDS local wireless" if p == "ds" else "mGBA link cable") + ")", lambda: self.mp_helper(p)).pack(fill="x")
-            info = card(self.c_right, "Live Save-Sync, Soul-Link & Partner Feed",
-                        "Keeps two runs connected: see your partner's game, trainer and save updates live, share a Soul-Link list and send pings. "
-                        "(Walking around together in one world is the Switch BDSP co-op.)")
-            info.pack(fill="both", expand=True)
-            self.room_members = wrap(tk.Label(info, text="Not in a room yet.", bg=CARD, fg=FG, font=f(9), anchor="w", justify="left", wraplength=380)); self.room_members.pack(fill="x")
-            tk.Label(info, text="SOUL-LINK PAIRS", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(10, 2))
-            self.pair_list = tk.Listbox(info, bg=CARD2, fg=FG, font=f(9), height=5, relief="flat", highlightthickness=0, activestyle="none"); self.pair_list.pack(fill="x")
-            pr = tk.Frame(info, bg=CARD); pr.pack(fill="x", pady=(6, 0)); self.pair_vars = []
+            mod = GBO if p == "gba" else NDO
+            note = ("Live overworld: the PokeHub Lua script for mGBA shares your map, position and party - see each other on the live radar in the Co-op sidebar." if p == "gba"
+                    else NDO.NOTE)
+            tk.Label(pc, text=note, bg=CARD, fg=MUTED, font=f(9), anchor="w", justify="left", wraplength=700).pack(fill="x")
+            r = tk.Frame(pc, bg=CARD); r.pack(fill="x", pady=(10, 0))
+            if games:
+                ttk.Combobox(r, textvariable=self.coop_game, values=list(self._coop_games), state="readonly", width=36, font=f(10)).pack(side="left", padx=(0, 8))
+            button(r, "\u25B6  Launch with Live Co-op", self.coop_launch, p, "lg").pack(side="left")
+            tk.Label(pc, text="Supported: " + ", ".join(mod.GAMES.values()), bg=CARD, fg=DIM, font=f(8), anchor="w", justify="left", wraplength=700).pack(fill="x", pady=(8, 0))
+        t = self.tools
+        if p != "switch":
+            button(t, "Multiplayer Helper (" + ("melonDS local wireless" if p == "ds" else "mGBA link cable") + ")", lambda: self.mp_helper(p), "secondary", "sm").pack(anchor="w")
+            tk.Label(t, text="SOUL-LINK PAIRS", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(10, 2))
+            self.pair_list = tk.Listbox(t, bg=CARD2, fg=FG, font=f(9), height=4, relief="flat", highlightthickness=0, activestyle="none"); self.pair_list.pack(fill="x")
+            pr = tk.Frame(t, bg=CARD); pr.pack(fill="x", pady=(6, 0)); self.pair_vars = []
             for ph in ("Route", "Mine", "Partner's"):
-                v = tk.StringVar(); self.pair_vars.append(v); e = entry(pr, v, 8); e.pack(side="left", padx=(0, 4), ipady=2, fill="x", expand=True)
-            pb = tk.Frame(info, bg=CARD); pb.pack(fill="x", pady=(4, 0))
+                v = tk.StringVar(); self.pair_vars.append(v); entry(pr, v, 8).pack(side="left", padx=(0, 4), ipady=2, fill="x", expand=True)
+            pb = tk.Frame(t, bg=CARD); pb.pack(fill="x", pady=(4, 0))
             button(pb, "+ Link pair", self.add_pair, "secondary", "sm").pack(side="left")
             button(pb, "\u2620 Mark selected fainted", self.pair_dead, "danger", "sm").pack(side="left", padx=6)
-            tk.Label(info, text="(Route, your Pokemon, partner's Pokemon)", bg=CARD, fg=MUTED, font=f(8), anchor="w").pack(fill="x")
-            tk.Label(info, text="FEED", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(10, 2))
-            self.room_feed = tk.Listbox(info, bg=CARD2, fg=FG, font=f(9), height=6, relief="flat", highlightthickness=0, activestyle="none"); self.room_feed.pack(fill="both", expand=True)
-            pg = tk.Frame(info, bg=CARD); pg.pack(fill="x", pady=(6, 0))
-            for i, x in enumerate(RC.PINGS): button(pg, x, lambda x=x: self.room_ping(x), "secondary", "sm").grid(row=i // 3, column=i % 3, sticky="ew", padx=2, pady=2)
-            for i in range(3): pg.columnconfigure(i, weight=1)
-        self.c_status.pack(fill="x", pady=(8, 0)); self.c_warn.pack(fill="x")
-        self.on_cmode()
-
-    def coop_values(self): return {k: v.get().strip() for k, v in self.c_vars.items()} | {"mode": self.c_mode.get(), "platform": self.cplat.value}
-
-    def on_cmode(self):
-        if self.c_mode.get() == "host":
-            self.c_vars["ip"].set("127.0.0.1"); self.ip_entry.configure(state="disabled")
-            if self.c_vars["name"].get().strip() == "Player 2": self.c_vars["name"].set("Player 1")
+            tk.Label(t, text="FEED", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(10, 2))
+            self.room_feed = tk.Listbox(t, bg=CARD2, fg=FG, font=f(9), height=5, relief="flat", highlightthickness=0, activestyle="none"); self.room_feed.pack(fill="x")
         else:
-            self.ip_entry.configure(state="normal")
-            if self.c_vars["ip"].get() == "127.0.0.1": self.c_vars["ip"].set("")
-            if self.c_vars["name"].get().strip() in ("Player 1", ""): self.c_vars["name"].set("Player 2")
-
-    def toggle_server(self):
-        if self.server:
-            self.server.stop(); self.server = None
-            if self.popup: self.popup.server = None
-        else:
-            try: self.server = self.C.start_server(self.c_vars["port"].get(), P.data_path("trade_backups"))
-            except (OSError, ValueError) as e: self.error(f"Couldn't start the server: {e}"); return
-            if self.popup: self.popup.server = self.server
+            tk.Label(t, text="Hosting runs the co-op server on this PC. Soul-Link, trades and the full feed are in the Live Co-op Dashboard.", bg=CARD, fg=MUTED, font=f(9), anchor="w").pack(fill="x")
         self.coop_tick()
 
-    def install_coop(self):
-        v = self.coop_values(); self.settings["coop"] = v; self.save_settings()
-        try: mod = self.C.install_coop(v["ip"], v["port"], v["room"], v["name"], self.ryu_dir())
-        except Exception as e: self.error(str(e), "Co-op install"); return
-        self.refresh_mods(); extra = "\nNow also click 'Start Host Server'." if v["mode"] == "host" and not self.server else ""
-        messagebox.showinfo("Co-op installed", f"Co-op is installed and turned on. Launch Brilliant Diamond from the Library.{extra}\n\n{mod}", parent=self.root)
+    def copy_invite(self):
+        if self.invite: self.root.clipboard_clear(); self.root.clipboard_append(self.invite); self.say("Invite code copied - send it to your partner with the password.", OK)
+
+    def _start_servers(self, p, port, pw, name):
+        if p == "switch":
+            if not self.server: self.server = self.C.start_server(port, P.data_path("trade_backups"))
+            if self.popup: self.popup.server = self.server
+            self.C.install_coop("127.0.0.1", str(port), INV.room_code(pw), name, self.ryu_dir()); self.refresh_mods()
+        else:
+            self.room_server = RC.RoomServer(password=pw).start(port)
+            self.room_client = RC.RoomClient("127.0.0.1", port, INV.room_code(pw), name, pw).start()
+
+    def toggle_host(self):
+        if self.hosting:
+            self.stop_coop(); return
+        p, pw, name = self.cplat.value, self.h_pw.get(), self.h_name.get().strip() or "Player 1"
+        if len(pw) < 3: self.error("Pick a room password (at least 3 characters)."); return
+        port = self.coop_port()
+        try: self._start_servers(p, port, pw, name)
+        except Exception as e: self.error(f"Couldn't start the room: {e}"); self.stop_coop(); return
+        self.hosting = True; self.coop_pw = pw
+        self.invite = INV.encode(p, self.lan, port, pw)
+        self.inv_lbl.configure(text=self.invite); self.inv_box.pack(fill="x", pady=(10, 0)); self.inv_note.configure(text="Same Wi-Fi invite ready. Getting your internet invite\u2026")
+        def work():
+            ip = INV.public_ip(); ok, msg = UPNP.open_port(port, self.lan, ("UDP", "TCP") if p == "switch" else ("UDP",))
+            return ip, ok, msg
+        def done(res):
+            ip, ok, msg = res
+            if not self.hosting: return
+            self.upnp_msg = msg
+            if ip: self.invite = INV.encode(p, ip, port, pw); self.inv_lbl.configure(text=self.invite)
+            self.inv_note.configure(text=(f"Works over the internet. {msg}." if ip else "Offline - this invite works on the same Wi-Fi.") +
+                                    ("" if ok or not ip else f" If your partner can't join, forward port {port} on your router (or use the same Wi-Fi)."))
+        self.bg(work, done, lambda e: None); self.coop_tick(); self.presence_update()
+
+    def toggle_join(self):
+        if self.room_client or (not self.hosting and self.cplat.value == "switch" and getattr(self, "joined_switch", False)):
+            self.stop_coop(); return
+        try: p, ip, port = INV.decode(self.j_code.get(), self.j_pw.get())
+        except ValueError as e: self.error(str(e)); return
+        if p != self.cplat.value: self.cplat.set(p, True)
+        self._join(p, ip, port, self.j_pw.get(), self.j_name.get().strip() or "Player 2")
+
+    def join_manual(self):
+        ip, port = self.c_vars["ip"].get().strip(), self.coop_port()
+        pw = self.j_pw.get()
+        if not ip or len(pw) < 3: self.error("Type the host IP here and the room password in 'Join a Room'."); return
+        self._join(self.cplat.value, ip, port, pw, self.j_name.get().strip() or "Player 2")
+
+    def _join(self, p, ip, port, pw, name):
+        self.coop_pw = pw
+        try:
+            if p == "switch":
+                self.C.install_coop(ip, str(port), INV.room_code(pw), name, self.ryu_dir()); self.refresh_mods(); self.joined_switch = True
+                self.say("Joined! Co-op is installed in Ryujinx - press Launch Co-op.", OK)
+            else:
+                self.room_client = RC.RoomClient(ip, port, INV.room_code(pw), name, pw).start()
+        except Exception as e: self.error(str(e), "Join room"); return
+        self.coop_tick(); self.presence_update()
+
+    def stop_coop(self):
+        for x in ("room_client", "room_server"):
+            o = getattr(self, x, None)
+            if o:
+                try: o.stop()
+                except Exception: pass
+                setattr(self, x, None)
+        if self.server:
+            try: self.server.stop()
+            except Exception: pass
+            self.server = None
+            if self.popup: self.popup.server = None
+        self.hosting = False; self.joined_switch = False; self.invite = ""
+        try: self.inv_box.pack_forget()
+        except tk.TclError: pass
+        self.coop_tick(); self.presence_update()
+
+    def coop_launch(self):
+        p = self.cplat.value
+        if p == "switch":
+            g = next((x for x in self.library.list("", False, "switch") if "brilliant" in x["title"].lower()), None)
+            if not (self.hosting or getattr(self, "joined_switch", False)): self.say("Create or join a room first (step 2).", WARN); return
+            if g: self.play(g)
+            else: self.error("Add Pokemon Brilliant Diamond to your Library first.")
+            return
+        g = self._coop_games.get(self.coop_game.get())
+        if not g: self.error(f"Add a {'GBA' if p == 'gba' else 'DS'} game to your Library first."); return
+        mod = GBO if p == "gba" else NDO
+        path = mod.install(); s = dict(self.settings)
+        if p == "ds" and s.get("desmume_exe"): s["ds_emulator"] = "desmume"
+        if p == "gba" and s.get("mgba_exe"): s["gba_emulator"] = "mgba"
+        self.root.clipboard_clear(); self.root.clipboard_append(path)
+        self.play(g, settings=s)
+        if self.session:
+            emu = self.session["emu"]
+            if (p == "gba" and "mgba" in emu.lower()) or (p == "ds" and "desmume" in emu.lower()):
+                messagebox.showinfo("Turn on live co-op", mod.TIP + f"\n\n{path}", parent=self.root)
+            elif p == "ds": messagebox.showinfo("Live co-op", "melonDS has no Lua scripting, so you get live save-sync, party, Soul-Link and pings. "
+                                                "For the live partner marker install DeSmuME (Settings) and launch again.", parent=self.root)
 
     def open_dashboard(self):
         if self.popup:
             try: self.popup.w.deiconify(); self.popup.w.lift(); return
             except tk.TclError: self.popup = None
-        self.popup = self.C.setup.App(master=self.root, defaults=self.coop_values())
+        pw = getattr(self, "coop_pw", "")
+        d = {"name": (self.h_name.get() if self.hosting else self.j_name.get()) or "Player 1", "room": INV.room_code(pw) if pw else "ROOM-01",
+             "ip": "127.0.0.1", "port": str(self.coop_port()), "mode": "host" if self.hosting else "join", "platform": "switch"}
+        self.popup = self.C.setup.App(master=self.root, defaults=d)
         self.popup.w.title(f"PokeHub - Live Co-op Dashboard (BDSP Co-op {self.C.VERSION})")
         if self.server: self.popup.server = self.server
         def close():
@@ -828,22 +944,6 @@ class PokeHubApp:
                 except tk.TclError: pass
                 self.popup = None
         self.popup.w.protocol("WM_DELETE_WINDOW", close)
-
-    def toggle_room_server(self):
-        if self.room_server: self.room_server.stop(); self.room_server = None
-        else:
-            try: self.room_server = RC.RoomServer().start(int(self.c_vars["port"].get()))
-            except (OSError, ValueError) as e: self.error(f"Couldn't start the room server: {e}"); return
-        self.coop_tick()
-
-    def toggle_room(self):
-        if self.room_client: self.room_client.stop(); self.room_client = None
-        else:
-            v = self.coop_values(); err = self.C.validate(v["ip"] or "127.0.0.1", v["port"], v["room"], v["name"])
-            if err: self.error(err); return
-            self.room_client = RC.RoomClient(v["ip"] or "127.0.0.1", v["port"], v["room"], v["name"]).start()
-            self.settings["coop"] = v; self.save_settings()
-        self.coop_tick(); self.presence_update()
 
     def add_pair(self):
         route, a, b = (x.get().strip() for x in self.pair_vars)
@@ -878,39 +978,139 @@ class PokeHubApp:
                 messagebox.showinfo("Link cable", "mGBA is open. In mGBA click File > New multiplayer window and load the second game there - "
                                     "the two windows are linked like a real Link Cable. Then use the Cable Club in a Pokemon Center to trade or battle.", parent=self.root)
 
+    def my_party(self, p, g, state):
+        """Your party: live from the GBA script, else from your save file (refreshes when you save)."""
+        if p == "gba" and state and state.get("party_hex"):
+            pt = GBO.party_from(state)
+            if pt: return pt
+        sav = (SV.save_sources(g, self.settings) or [None])[0] if g else None
+        if not sav or not os.path.isfile(sav): return []
+        key = (sav, os.path.getmtime(sav))
+        if key not in self._party_cache and key not in self._sprite_loading:   # save scan runs in the background
+            self._sprite_loading.add(key)
+            def done(res): self._party_cache = {key: res}; self._sprite_loading.discard(key)
+            self.bg(lambda: PT.gen3_save_party(sav) if p == "gba" else PT.gen45_save_party(sav), done, lambda e: self._sprite_loading.discard(key))
+        return self._party_cache.get(key) or next(iter(self._party_cache.values()), [])
+
     def coop_tick(self):
+        if not hasattr(self, "host_btn"): return
         if self.popup:
             try: self.server = self.popup.server
             except Exception: pass
         p = self.cplat.value
-        if p == "switch" and hasattr(self, "srv_btn"):
-            try:
-                if self.server:
-                    ps = self.server.players(); self.srv_btn.configure(text="Stop Host Server")
-                    self.c_status.configure(text=f"Server running on {self.lan}:{self.server.port}. Players: {len(ps)} ({', '.join(n for _r, _s, n in ps) or 'nobody yet'})", fg=OK)
-                    self.c_warn.configure(text=self.C.duplicate_warning(ps))
-                else: self.srv_btn.configure(text="Start Host Server"); self.c_status.configure(text="Server stopped.", fg=MUTED); self.c_warn.configure(text="")
-            except tk.TclError: pass
-        elif p != "switch" and hasattr(self, "room_btn"):
-            try:
-                self.room_srv_btn.configure(text="Stop Room Server" if self.room_server else "Start Room Server")
-                self.room_btn.configure(text="Leave Room" if self.room_client else "Join Room")
-                if self.room_client:
-                    g = self.session["game"] if self.session and self.session["game"]["platform"] == p else None
-                    sav = (SV.save_sources(g, self.settings) or [None])[0] if g else None
-                    self.room_client.send("status", status=RC.save_status(sav, p, g["title"] if g else "In menu"))
-                    stt = self.room_client.state; mem = stt.get("members", {})
-                    self.room_members.configure(text="\n".join(f"\u25CF {n}  -  {m.get('game', '?')}" + (f"  \u00B7 {m['trainer']}" if m.get("trainer") else "") + (f"  \u00B7 {m['playtime']}" if m.get("playtime") else "") for n, m in mem.items()) or "Connecting\u2026")
+        try:
+            self.host_btn.configure(text="\u25A0  Close Room" if self.hosting else "\u25B6  Start Room")
+            joined = bool(self.room_client and not self.hosting) or getattr(self, "joined_switch", False)
+            self.join_btn.configure(text="Leave Room" if joined else "Join Room")
+            mem, names = {}, []
+            if p == "switch":
+                ps = self.server.players() if self.server else []
+                names = [n for _r, _s, n in ps]
+                if self.hosting: self.room_pill.configure(text=("\u25CF Room live \u2022 " + (f"{len(ps)} connected" if ps else "Ready for Player 2")))
+                self.c_status.configure(text=("Room live - players: " + (", ".join(names) or "waiting...")) if self.server else
+                                        ("Joined - launch Brilliant Diamond to meet your partner." if joined else "Not in a room."), fg=OK if (self.server or joined) else MUTED)
+                self.c_warn.configure(text=self.C.duplicate_warning(ps))
+            elif self.room_client:
+                g = self.session["game"] if self.session and self.session["game"]["platform"] == p else None
+                sav = (SV.save_sources(g, self.settings) or [None])[0] if g else None
+                self.room_client.send("status", status=RC.save_status(sav, p, g["title"] if g else "In menu"))
+                st = self.bridge.read() if g else None
+                pos = st["pos"] if st else None
+                if pos != self._sent_pos: self.room_client.send("pos", pos=pos); self._sent_pos = pos
+                party = self.my_party(p, g, st) if g else []
+                if party != self._sent_party: self.room_client.send("party", party=party); self._sent_party = party
+                stt = self.room_client.state; mem = stt.get("members", {}); names = list(mem)
+                other = next(((n, m) for n, m in mem.items() if n != self.room_client.name), None)
+                self.bridge.write_partner(other[0], other[1].get("pos")) if other else self.bridge.write_partner("", None)
+                if stt.get("error"): self.c_status.configure(text=stt["error"], fg=ERR)
+                else: self.c_status.configure(text=f"In the room with: {', '.join(n for n in names if n != self.room_client.name) or 'nobody yet'}", fg=OK)
+                if self.hosting: self.room_pill.configure(text="\u25CF Room live \u2022 " + (f"{len(mem) - 1} partner(s) joined" if len(mem) > 1 else "Ready for Player 2"))
+                if hasattr(self, "pair_list"):
                     pairs = [("\u2620 " if x["dead"] else "\u21C4 ") + f"{x['route']}: {x['a']} / {x['b']}" for x in stt.get("pairs", [])]
-                    if list(self.pair_list.get(0, "end")) != pairs:
-                        self.pair_list.delete(0, "end"); [self.pair_list.insert("end", x) for x in pairs]
+                    if list(self.pair_list.get(0, "end")) != pairs: self.pair_list.delete(0, "end"); [self.pair_list.insert("end", x) for x in pairs]
                     feed = stt.get("feed", [])
-                    if list(self.room_feed.get(0, "end")) != feed:
-                        self.room_feed.delete(0, "end"); [self.room_feed.insert("end", x) for x in feed]; self.room_feed.see("end")
-                    self.c_warn.configure(text=self.C.duplicate_warning([(self.room_client.room, 0, n) for n in mem]))
-                self.c_status.configure(text=(f"Room server running on {self.lan}:{self.room_server.port}. " if self.room_server else "") +
-                                        (f"In room {self.room_client.room}." if self.room_client else "Not in a room."), fg=OK if self.room_client else MUTED)
-            except tk.TclError: pass
+                    if list(self.room_feed.get(0, "end")) != feed: self.room_feed.delete(0, "end"); [self.room_feed.insert("end", x) for x in feed]; self.room_feed.see("end")
+                self.c_warn.configure(text=self.C.duplicate_warning([(self.room_client.room, 0, n) for n in mem]))
+            else:
+                self.c_status.configure(text="Not in a room.", fg=MUTED); self.c_warn.configure(text="")
+            pn, pm = self.partner_info()
+            self.partner_lbl.configure(text=(f"{pn}: {pm.get('game', '?')}" + (f"  \u00B7 {pm['trainer']}" if pm.get("trainer") else "") +
+                                             (f"  \u00B7 badges {pm['badges']}" if pm.get("badges") else "") + (f"  \u00B7 {self.pos_text(pm.get('pos'))}" if p != "switch" else "")) if pn else "Not connected yet.")
+            self.render_party(self.partner_party, pm.get("party", []) if pn else [])
+        except tk.TclError: pass
+
+    def partner_info(self):
+        """(name, info) of your partner; info has game/trainer/badges/pos/party."""
+        p = self.cplat.value
+        if p == "switch":
+            try:
+                srv = getattr(self.server, "server", None) or getattr(self.server, "relay", None) or self.server
+                for room in getattr(srv, "rooms", {}).values():
+                    for slot, m in room.items():
+                        if m.get("name") and m.get("party"):
+                            from .coop import relay_server as RS
+                            return m["name"], {"game": "Brilliant Diamond", "party": PT.bdsp_party(RS.parse_party(m["party"]))}
+            except Exception: pass
+            return None, {}
+        if not self.room_client: return None, {}
+        for n, m in self.room_client.state.get("members", {}).items():
+            if n != self.room_client.name: return n, m
+        return None, {}
+
+    def pos_text(self, pos):
+        if not pos: return "position unavailable"
+        return f"map {pos['group']}.{pos.get('num', 0)}  ({pos['x']}, {pos['y']})"
+
+    def sprite(self, mon, size=36):
+        key = (mon.get("species", 0), bool(mon.get("shiny")), size)
+        if key in self.sprite_photos: return self.sprite_photos[key]
+        if key not in self._sprite_loading:
+            self._sprite_loading.add(key)
+            def done(im):
+                from PIL import ImageTk
+                self.sprite_photos[key] = ImageTk.PhotoImage(im, master=self.root); self._party_sig.clear()
+            self.bg(lambda: SPR.get(key[0], key[1], size), done, lambda e: None)
+        if ("ball", size) not in self.sprite_photos:
+            from PIL import ImageTk
+            self.sprite_photos[("ball", size)] = ImageTk.PhotoImage(SPR.pokeball(size), master=self.root)
+        return self.sprite_photos[("ball", size)]
+
+    def render_party(self, frame, party, size=36):
+        sig = repr([(m.get("species"), m.get("level"), m.get("hp"), m.get("maxhp"), m.get("shiny")) for m in party]) + str(frame.winfo_width() > 500)
+        if self._party_sig.get(str(frame)) == sig: return
+        self._party_sig[str(frame)] = sig
+        for w in frame.winfo_children(): w.destroy()
+        bg = frame.cget("bg"); frame._imgs = []
+        if not party: tk.Label(frame, text="Party shows up here once your partner's game is running (or after they save).", bg=bg, fg=DIM, font=f(8), anchor="w").pack(fill="x"); return
+        cols = 3 if frame.winfo_width() > 500 else 2
+        for i, m in enumerate(party[:6]):
+            c = tk.Frame(frame, bg=CARD2, padx=6, pady=4); c.grid(row=i // cols, column=i % cols, sticky="ew", padx=2, pady=2)
+            img = self.sprite(m, size); frame._imgs.append(img)
+            tk.Label(c, image=img, bg=CARD2).pack(side="left")
+            tx = tk.Frame(c, bg=CARD2); tx.pack(side="left", fill="x", expand=True, padx=(6, 0))
+            tk.Label(tx, text=("\u2605 " if m.get("shiny") else "") + ("Egg" if m.get("egg") else m.get("name", "?")) + f"  Lv{m.get('level', '?')}",
+                     bg=CARD2, fg=GOLD if m.get("shiny") else FG, font=f(9, True), anchor="w").pack(fill="x")
+            hp, mx = m.get("hp", 0), max(1, m.get("maxhp", 1)); frac = max(0.0, min(1.0, hp / mx))
+            bar = tk.Canvas(tx, width=90, height=6, bg="#2a3246", highlightthickness=0); bar.pack(anchor="w", pady=(2, 0))
+            bar.create_rectangle(0, 0, int(90 * frac), 6, fill=OK if frac > 0.5 else (WARN if frac > 0.2 else ERR), width=0)
+        for k in range(cols): frame.columnconfigure(k, weight=1)
+
+    def draw_radar(self, me, partner, pname):
+        c = self.sb_radar; c.delete("all"); w, h = int(c.winfo_width() or 280), 150
+        c.create_rectangle(0, 0, w, h, fill="#0b0e14", width=0)
+        for x in range(0, w, 16): c.create_line(x, 0, x, h, fill="#151b27")
+        for y in range(0, h, 16): c.create_line(0, y, w, y, fill="#151b27")
+        cx, cy = w // 2, h // 2
+        def dot(x, y, col, label, below=False):
+            c.create_rectangle(x - 6, y - 6, x + 6, y + 6, fill=col, outline="white"); c.create_text(x, y + (16 if below else -14), text=label, fill="white", font=f(8, True))
+        if me: dot(cx, cy, ACCENT, "You")
+        if partner and me and OW.same_map(me, partner):
+            dx, dy = partner["x"] - me["x"], partner["y"] - me["y"]
+            px, py = cx + max(-cx + 8, min(cx - 8, dx * 12)), cy + max(-cy + 8, min(cy - 8, dy * 12))
+            dot(px, py, SWITCH, pname, below=True)
+            c.create_text(6, h - 8, anchor="w", text=f"Same map \u2022 {abs(dx) + abs(dy)} tiles apart", fill=OK, font=f(8, True))
+        elif partner: c.create_text(6, h - 8, anchor="w", text=f"{pname} is on another map ({partner['group']}.{partner.get('num', 0)})", fill=MUTED, font=f(8))
+        else: c.create_text(cx, h - 8, text="Waiting for live positions (load the PokeHub Lua script)", fill=DIM, font=f(8))
 
     # ------------------------------------------------------------ Saves
     def build_saves(self):

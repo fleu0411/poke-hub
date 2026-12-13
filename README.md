@@ -13,14 +13,22 @@
 - **Co-op sidebar**: a resizable, dockable co-op panel next to the game while you play.
 - **Full randomizer settings**: every real option of each engine, grouped into Starters, Wild Encounters, Trainers & Bosses, Pokemon Attributes, Moves & Movesets, Items/Static/Gift and Quality of Life. There are presets, and one share code holds the seed plus every setting.
 - **Native emulator settings**: change graphics, audio/system and controls for Ryujinx (Config.json, with GPU presets, automatic backup and Undo), melonDS (toml/ini) and mGBA (config.ini) right in PokeHub. Settings PokeHub doesn't know about are kept.
-- **Co-op for every platform**:
-  - **Switch BDSP Live Overworld**: see each other in the game, plus trades, gifts and Soul-Link.
-  - **DS/GBA Co-op & Soul-Link**: a room server shows your partner's game, badges and saves live. It also syncs your Soul-Link pairs (when one of you marks a Pokemon as fainted, the other is told) and sends quick pings. There are also helpers for melonDS local multiplayer and the mGBA link cable.
+- **Co-op in 3 easy steps (no IPs to type)**: pick your platform, then **Create a Room** with a password to get an invite code like `POKE-XXXX-XXXX-XXXX-XXXX`, and your partner types that code and the password to **Join**. PokeHub finds your internet IP and tries to open the port automatically with UPnP. A wrong password is rejected right away. Manual IP/port is still under *Advanced & Tools*.
+  - **Switch BDSP**: live overworld co-op (you see each other walking around Sinnoh), plus party, map, PC box, gifts, trades and Soul-Link.
+  - **GBA (FireRed, LeafGreen, Emerald, Ruby, Sapphire US)**: a PokeHub Lua script for mGBA shares your live map, position and party. The Co-op sidebar shows a **live map radar** and your partner's party.
+  - **DS (Gen 4/5 US)**: with DeSmuME, a Lua script draws your partner's marker and name tag on your screen when you're on the same map (live position is experimental, Platinum only so far). With melonDS you get live save-sync, party, Soul-Link and Wi-Fi trading/battling.
+  - **Partner's party with pixel sprites** on every platform: each Pokemon shows its sprite, name, level, HP bar and a star if it's shiny.
 - **One-click emulators**: official open-source melonDS and mGBA downloads. Existing Ryujinx, melonDS, DeSmuME, mGBA and VBA-M installs are found automatically.
 - **Saves**: automatic backups before every session, plus restore and named slots (Switch, DS .sav/.dsv, GBA .sav/.srm).
 - **Discord Rich Presence**: shows "Playing <game>" while you play. Turn it on and paste your Discord application ID in Settings > General.
 
 - **Crash reports**: if PokeHub crashes, a crash log is saved to `PokeHub/logs` and sent automatically to the developer so it can be fixed. The report has the PokeHub version, OS, Python version, the page you were on and the error traceback. Your user name and home folder are removed first.
+
+## Co-op notes
+
+- The mGBA and DeSmuME scripts only **read** game memory. They never write to your game or save.
+- mGBA 0.10.5 can't load a script from the command line. PokeHub copies the script path to your clipboard, so load it with *Tools > Scripting > File > Load script*. In DeSmuME use *Tools > Lua Scripting > New Lua Script Window > Browse*.
+- Seeing your partner as a real in-game sprite (inside the game world) is BDSP-only for now. On GBA it's the live radar, and on DS it's the on-screen marker.
 
 ## Supported games (randomizers)
 

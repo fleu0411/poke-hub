@@ -9,7 +9,7 @@ def selftest():
     from pokehub import VERSION, coop, randomize as RZ, gba, art, embedder, emusettings, roomcoop, discord_rpc, ui  # noqa: F401
     import PIL.Image, py7zr  # noqa: F401
     o = RZ.bdsp_options({}, 1); n = RZ.nds_options({}, 1)
-    info = {"version": VERSION, "coop": coop.VERSION, "payload": [(a, s) for a, s, _ in coop.payload_info()], "bdsp_code": o.code()[:12], "nds_seed": n.seed, "gba_games": sorted(gba.SUPPORTED), "art": art.render_cover("Pokemon Emerald", "gba", None, (64, 64)).size[0]}
+    info = {"version": VERSION, "coop": coop.VERSION, "payload": [(a, s) for a, s, _ in coop.payload_info()], "bdsp_code": o.code()[:12], "nds_seed": n.seed, "gba_games": sorted(gba.SUPPORTED), "lua": [len(__import__("pokehub.overworld", fromlist=["x"]).template(n)) for n in ("gba_overworld.lua", "nds_overworld.lua")], "art": art.render_cover("Pokemon Emerald", "gba", None, (64, 64)).size[0]}
     out = os.path.join(os.path.expanduser("~"), "PokeHub_selftest.json")
     with open(out, "w") as f: json.dump(info, f)
     print(json.dumps(info)); return 0

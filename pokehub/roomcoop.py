@@ -1,5 +1,5 @@
 """DS / GBA co-op room: a small UDP relay + client for Live Save-Sync status, a shared Soul-Link tracker, partner feed and pings.
-(It does not merge two games into one world - that is the Switch BDSP overworld co-op. This keeps two players' runs connected.)"""
+Also relays live overworld positions (pos) and parties for the Now Playing radar."""
 import json, os, socket, struct, threading, time
 
 MAGIC = b"PHCO"
@@ -22,19 +22,23 @@ class Room:
         self.feed = []
 
     def snapshot(self):
-        return {"op": "room", "members": {n: m["status"] for n, m in self.members.items()}, "pairs": self.pairs, "feed": self.feed[-50:]}
+        return {"op": "room", "members": {n: {**m["status"], "pos": m.get("pos"), "party": m.get("party", [])} for n, m in self.members.items()},
+                "pairs": self.pairs, "feed": self.feed[-50:]}
 
 
 class RoomServer:
     """Pure logic (handle) + optional socket thread (start)."""
-    def __init__(self, timeout=30, clock=time.monotonic):
+    def __init__(self, timeout=30, clock=time.monotonic, password=None):
         self.rooms, self.timeout, self.clock = {}, timeout, clock
+        from .invite import pw_hash
+        self.pw = pw_hash(password) if password else None
 
     def _event(self, room, text):
         room.feed.append(time.strftime("%H:%M ") + text)
 
     def handle(self, msg, addr):
         if not isinstance(msg, dict) or "room" not in msg or "name" not in msg: return []
+        if self.pw and msg.get("pw") != self.pw: return [(pack({"op": "error", "error": "Wrong room password"}), addr)]
         room = self.rooms.setdefault(str(msg["room"]).upper()[:8], Room()); name = str(msg["name"])[:16]
         op = msg.get("op")
         known = name in room.members
@@ -54,6 +58,8 @@ class RoomServer:
             if 0 <= i < len(room.pairs):
                 room.pairs[i]["dead"] = True; p = room.pairs[i]
                 self._event(room, f"\u2620 {p['a']} fainted - its Soul-Link partner {p['b']} is lost too ({p['route']})")
+        elif op == "pos": m["pos"] = msg.get("pos") if isinstance(msg.get("pos"), dict) else None
+        elif op == "party": m["party"] = [x for x in msg.get("party", []) if isinstance(x, dict)][:6]
         elif op == "ping": self._event(room, f"{name}: {str(msg.get('text', ''))[:80]}")
         elif op == "bye": room.members.pop(name, None); self._event(room, f"{name} left")
         snap = pack(room.snapshot())
@@ -82,13 +88,15 @@ class RoomServer:
 
 
 class RoomClient:
-    def __init__(self, ip, port, room, name):
-        self.addr = (ip, int(port)); self.room, self.name = room.upper()[:8], name[:16]
+    def __init__(self, ip, port, room, name, password=""):
+        from .invite import pw_hash
+        self.addr = (ip, int(port)); self.room, self.name = room.upper()[:8], name[:16]; self.pw = pw_hash(password) if password else None
         self.state = {"members": {}, "pairs": [], "feed": []}
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.sock.settimeout(0.3); self._stop = threading.Event()
 
     def send(self, op, **kw):
-        try: self.sock.sendto(pack({"op": op, "room": self.room, "name": self.name, **kw}), self.addr); return True
+        extra = {"pw": self.pw} if self.pw else {}
+        try: self.sock.sendto(pack({"op": op, "room": self.room, "name": self.name, **extra, **kw}), self.addr); return True
         except OSError: return False
 
     def start(self):
@@ -99,6 +107,7 @@ class RoomClient:
                 try:
                     data, _ = self.sock.recvfrom(65535); m = unpack(data)
                     if m and m.get("op") == "room": self.state = m
+                    elif m and m.get("op") == "error": self.state = {**self.state, "error": m.get("error")}
                 except (socket.timeout, OSError): pass
                 if time.monotonic() - last > 5: self.send("hello"); last = time.monotonic()
         threading.Thread(target=loop, daemon=True).start(); return self
