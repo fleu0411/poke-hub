@@ -20,7 +20,7 @@
 - **Saves**: automatic backups before every session, plus restore and named slots (Switch, DS .sav/.dsv, GBA .sav/.srm).
 - **Discord Rich Presence**: shows "Playing <game>" while you play. Turn it on and paste your Discord application ID in Settings > General.
 
-- **Crash reports**: if PokeHub crashes, a crash log is saved to \`PokeHub/logs\` and sent automatically to the developer so it can be fixed. The report has the PokeHub version, OS, Python version, the page you were on and the error traceback. Your user name and home folder are removed first.
+- **Crash reports**: if PokeHub crashes, a crash log is saved to `PokeHub/logs` and sent automatically to the developer so it can be fixed. The report has the PokeHub version, OS, Python version, the page you were on and the error traceback. Your user name and home folder are removed first.
 
 ## Supported games (randomizers)
 
