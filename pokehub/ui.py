@@ -117,8 +117,43 @@ class Segmented(tk.Frame):
         if fire: self.cmd(key)
 
 
+NATIVE_SCROLL = ("Listbox", "Text", "TCombobox", "Spinbox", "TSpinbox", "Treeview", "Scrollbar", "TScrollbar")
+
+
+def scroll_target(w):
+    """Walk UP from the widget under the pointer to the nearest Scroll area (None if a widget scrolls itself)."""
+    first = True
+    while w is not None:
+        if w.winfo_class() in NATIVE_SCROLL: return None
+        if isinstance(w, Scroll): return w
+        w = getattr(w, "master", None); first = False
+    return None
+
+
+def wheel_units(event):
+    if getattr(event, "num", None) == 4: return -3
+    if getattr(event, "num", None) == 5: return 3
+    d = getattr(event, "delta", 0) or 0
+    if abs(d) >= 120: return int(-d / 120) * 3
+    return -3 if d > 0 else (3 if d < 0 else 0)
+
+
+def install_wheel(root):
+    """ONE root-level wheel handler (no Enter/Leave juggling): scrolls the Scroll area under the mouse, whatever child it is over."""
+    if getattr(root, "_wheel_installed", False): return
+    root._wheel_installed = True
+
+    def on_wheel(event):
+        try: w = root.winfo_containing(event.x_root, event.y_root)
+        except (KeyError, tk.TclError): w = event.widget if isinstance(event.widget, tk.Misc) else None
+        sc = scroll_target(w)
+        if sc is None: return None
+        sc.scroll(wheel_units(event)); return "break"
+    for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"): root.bind_all(ev, on_wheel, add="+")
+
+
 class Scroll(tk.Frame):
-    """Vertically scrollable area; put widgets in .inner."""
+    """Vertically scrollable area; put widgets in .inner. Mouse wheel works anywhere over it (see install_wheel)."""
     def __init__(self, parent, bg=BG):
         super().__init__(parent, bg=bg)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
@@ -126,19 +161,28 @@ class Scroll(tk.Frame):
         self.inner = tk.Frame(self.canvas, bg=bg)
         self.win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.canvas.configure(yscrollcommand=self.sb.set)
-        self.canvas.pack(side="left", fill="both", expand=True); self.sb.pack(side="right", fill="y")
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.win, width=e.width))
-        for w in (self.canvas, self.inner):
-            w.bind("<Enter>", lambda e: self._wheel(True)); w.bind("<Leave>", lambda e: self._wheel(False))
+        self.sb.pack(side="right", fill="y")                      # always visible: its width never changes the layout
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self._job = None
+        self.inner.bind("<Configure>", lambda e: self._later(), add="+")
+        self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self.win, width=e.width), self._later()), add="+")
+        install_wheel(self.winfo_toplevel())
 
-    def _wheel(self, on):
-        if on:
-            self.canvas.bind_all("<MouseWheel>", lambda e: self.canvas.yview_scroll(int(-e.delta / 120), "units"))
-            self.canvas.bind_all("<Button-4>", lambda e: self.canvas.yview_scroll(-3, "units"))
-            self.canvas.bind_all("<Button-5>", lambda e: self.canvas.yview_scroll(3, "units"))
-        else:
-            for s in ("<MouseWheel>", "<Button-4>", "<Button-5>"): self.canvas.unbind_all(s)
+    def _later(self):
+        if self._job is None: self._job = self.after_idle(self.update_region)
+
+    def update_region(self):
+        self._job = None
+        try:
+            h, ch = self.inner.winfo_reqheight(), max(1, self.canvas.winfo_height())
+            self.canvas.configure(scrollregion=(0, 0, max(1, self.canvas.winfo_width()), max(h, ch)))
+            if h <= ch: self.canvas.yview_moveto(0)
+        except tk.TclError: pass
+
+    def can_scroll(self): return self.inner.winfo_reqheight() > self.canvas.winfo_height()
+
+    def scroll(self, units):
+        if units and self.can_scroll(): self.canvas.yview_scroll(units, "units")
 
 
 def option_widget(parent, meta, value, on_change=None):

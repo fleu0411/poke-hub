@@ -132,15 +132,23 @@ class PokeHubApp:
         self.filter.pack(side="left", padx=16)
         button(bar, "\u21BB Rescan", self.rescan, "ghost", "sm").pack(side="right")
         self.lib_scroll = Scroll(t); self.lib_scroll.pack(fill="both", expand=True)
+        self._rz_job = None; self._blank = tk.PhotoImage(master=self.root, width=COVER, height=COVER)
         self.lib_scroll.canvas.bind("<Configure>", lambda e: self._lib_resize(e.width), add="+")
 
     def _lib_resize(self, w):
+        """Debounced; only rebuilds when the number of columns really changes (never on every pixel)."""
+        if self._rz_job: self.root.after_cancel(self._rz_job)
+        self._rz_job = self.root.after(120, lambda: self._apply_cols(w))
+
+    def _apply_cols(self, w):
+        self._rz_job = None
         cols = max(1, (w - 10) // (CARD_W + 14))
         if cols != self.cols: self.cols = cols; self.refresh_library()
 
     def refresh_library(self):
         inner = self.lib_scroll.inner
         for w in inner.winfo_children(): w.destroy()
+        self.lib_scroll.canvas.yview_moveto(0)
         k = self.filter.value
         games = self.library.list(self.q_var.get(), k == "fav", k if k in ("switch", "ds", "gba") else None)
         s = self.settings; miss = []
@@ -180,9 +188,9 @@ class PokeHubApp:
 
     def game_card(self, parent, g, color):
         c = tk.Frame(parent, bg=CARD, width=CARD_W, highlightthickness=1, highlightbackground=LINE, padx=12, pady=12)
-        img = tk.Label(c, bg=CARD2, width=COVER, height=COVER, cursor="hand2")
+        img = tk.Label(c, bg=CARD2, image=self._blank, compound="center", cursor="hand2", bd=0, highlightthickness=0)   # pixel-sized from the start
         ph = self.photos.get(g["path"])
-        if ph: img.configure(image=ph)
+        if ph: img.configure(image=ph); img.image = ph
         else: img.configure(text="Loading\u2026", fg=DIM, font=f(9)); self.load_cover(g)
         img.pack(); img._game = g["path"]
         tf = tk.Frame(c, bg=CARD, width=COVER, height=40); tf.pack(fill="x", pady=(10, 0)); tf.pack_propagate(False)
@@ -232,8 +240,11 @@ class PokeHubApp:
 
     def _apply_cover(self, w, path):
         for c in w.winfo_children():
-            if getattr(c, "_game", None) == path: c.configure(image=self.photos[path], text="")
-            else: self._apply_cover(c, path)
+            try:
+                if not c.winfo_exists(): continue
+                if getattr(c, "_game", None) == path: c.configure(image=self.photos[path], text=""); c.image = self.photos[path]
+                else: self._apply_cover(c, path)
+            except tk.TclError: pass
 
     def auto_find(self):
         self.say("Looking for games...", WARN)
@@ -485,12 +496,14 @@ class PokeHubApp:
         self.src_ok = tk.Label(src, text="", bg=CARD, font=f(9, True), anchor="w"); self.src_ok.pack(fill="x", pady=(8, 0))
         sup = card(row, "Supported games", "Only games this randomizer really supports.")
         sup.pack(side="left", fill="both", expand=True, padx=(6, 0))
-        tag, color, _ = PLAT[p]
+        tag, color, _ = PLAT[p]; sup_labels = []
+        sup.bind("<Configure>", lambda e: [x.configure(wraplength=max(120, e.width - 70)) for x in sup_labels if x.winfo_exists()])
         for name, state in RZ.SUPPORTED[p]:
             l = tk.Frame(sup, bg=CARD); l.pack(fill="x", pady=1)
             ok = state in ("supported", "tested")
             tk.Label(l, text="\u25CF" if ok else "\u25CB", bg=CARD, fg=OK if ok else (WARN if "not supported" not in state else ERR), font=f(9)).pack(side="left")
-            wrap(tk.Label(l, text=f" {name}  \u2014  {state}", bg=CARD, fg=FG, font=f(9, True), anchor="w", justify="left", wraplength=220)).pack(side="left", fill="x", expand=True)
+            sl = tk.Label(l, text=f" {name}  \u2014  {state}", bg=CARD, fg=FG, font=f(9, True), anchor="w", justify="left", wraplength=200)
+            sl.pack(side="left", fill="x", expand=True); sup_labels.append(sl)
         grid = tk.Frame(inner, bg=BG); grid.pack(fill="x"); grid.columnconfigure(0, weight=1, uniform="g"); grid.columnconfigure(1, weight=1, uniform="g")
         self.rwidgets = {}; meta = RZ.options_meta(p); vals = self.ropts[p]; n = 0
         for gname in RZ.GROUPS:
