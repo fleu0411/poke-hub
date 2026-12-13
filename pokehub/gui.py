@@ -252,7 +252,7 @@ class PokeHubApp:
         img.bind("<Double-1>", lambda e: self.play(g))
 
     def game_card(self, parent, g, color):
-        c = tk.Frame(parent, bg=CARD, width=CARD_W, highlightthickness=1, highlightbackground=LINE, padx=12, pady=12)
+        c = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE, padx=12, pady=12)
         img = tk.Label(c, bg=CARD2, image=self._blank, compound="center", cursor="hand2", bd=0, highlightthickness=0)   # pixel-sized from the start
         ph = self.photos.get(g["path"])
         if ph: img.configure(image=ph); img.image = ph
