@@ -62,7 +62,7 @@ def test_library_resize_debounced_and_images_retained(tmp_path, monkeypatch):
     import time; time.sleep(0.3); r.update()
     assert len(calls) <= 1                                              # ...1 rebuild at most (cols 3 -> 3 means none)
     n = len(calls); app._lib_resize(800); time.sleep(0.3); r.update(); assert len(calls) == n    # same columns: no rebuild
-    app._lib_resize(1400); time.sleep(0.3); r.update(); assert len(calls) == n + 1                # columns changed: one rebuild
+    app._lib_resize(1400); time.sleep(0.3); r.update(); assert len(calls) == n                    # columns changed: re-gridded in place, no rebuild
     time.sleep(0.5)
     for _ in range(50): r.update(); time.sleep(0.02)                    # let background covers arrive
     labels = []

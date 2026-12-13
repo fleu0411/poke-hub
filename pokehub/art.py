@@ -159,7 +159,10 @@ def cover(game, size=(220, 220)):
     for p in (custom_map().get(os.path.abspath(game["path"])), os.path.join(cache_dir(), key(game["path"]) + "_box.png")):
         if p and os.path.isfile(p):
             try: return ImageOps.fit(Image.open(p).convert("RGB"), size, Image.LANCZOS)
-            except Exception: pass
+            except Exception:                                   # 0-byte / HTML / truncated cache file: drop it so it re-downloads cleanly
+                if p.startswith(cache_dir()):
+                    try: os.remove(p)
+                    except OSError: pass
     icon = None
     if game["platform"] == "ds":
         try: icon = nds_icon(game["path"])

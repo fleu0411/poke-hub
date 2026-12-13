@@ -154,8 +154,14 @@ class PokeHubApp:
         self.filter.pack(side="left", padx=16)
         button(bar, "\u21BB Rescan", self.rescan, "ghost", "sm").pack(side="right")
         self.lib_scroll = Scroll(t); self.lib_scroll.pack(fill="both", expand=True)
-        self._rz_job = None; self._blank = tk.PhotoImage(master=self.root, width=COVER, height=COVER)
+        self._rz_job = None; self._keep = []; self._cards = []; self._lib_w = 0
+        from PIL import Image as _I, ImageTk as _IT
+        self._blank = self.keep(_IT.PhotoImage(_I.new("RGB", (COVER, COVER), CARD2), master=self.root))   # real pixel-sized placeholder: cards never switch between text and pixel sizing
         self.lib_scroll.canvas.bind("<Configure>", lambda e: self._lib_resize(e.width), add="+")
+
+    def keep(self, photo):
+        """Strong reference to every PhotoImage for the app's lifetime (a PhotoImage freed by the garbage collector on a worker thread blanks its labels on Windows)."""
+        self._keep.append(photo); return photo
 
     def _lib_resize(self, w):
         """Debounced; only rebuilds when the number of columns really changes (never on every pixel)."""
@@ -163,13 +169,25 @@ class PokeHubApp:
         self._rz_job = self.root.after(120, lambda: self._apply_cols(w))
 
     def _apply_cols(self, w):
-        self._rz_job = None
-        cols = max(1, (w - 10) // (CARD_W + 14))
-        if cols != self.cols: self.cols = cols; self.refresh_library()
+        self._rz_job = None; self._lib_w = w; self._place_cards()
+
+    def _place_cards(self):
+        """Lay the existing cards out in place (no destroying, no image reloads). Column width is measured from the real cards, so wide Windows fonts can't push cards off-screen."""
+        cards = [c for _, cs in self._cards for c in cs if c.winfo_exists()]
+        if not cards: return
+        cw = max([CARD_W] + [c.winfo_reqwidth() for c in cards]) + 14
+        w = self._lib_w or self.lib_scroll.canvas.winfo_width()
+        cols = max(1, (w - 8) // cw) if w > 60 else max(1, self.cols or 4)
+        if cols == self.cols and getattr(self, "_placed", None) == cols: return
+        self.cols = self._placed = cols
+        for grid, cs in self._cards:
+            for i, c in enumerate(cs):
+                if c.winfo_exists(): c.grid(row=i // cols, column=i % cols, padx=(0, 14), pady=(0, 14), sticky="n")
 
     def refresh_library(self):
         inner = self.lib_scroll.inner
         for w in inner.winfo_children(): w.destroy()
+        self._cards = []; self._placed = None
         self.lib_scroll.canvas.yview_moveto(0)
         k = self.filter.value
         games = self.library.list(self.q_var.get(), k == "fav", k if k in ("switch", "ds", "gba") else None)
@@ -209,7 +227,9 @@ class PokeHubApp:
             tk.Label(hd, text=f"{len(gs)} game{'s' if len(gs) != 1 else ''}", bg=CARD2, fg=MUTED, font=f(9, True), padx=8, pady=1).pack(side="left")
             tk.Frame(sec, bg=LINE, height=1).pack(fill="x", pady=(10, 14))
             grid = tk.Frame(sec, bg=BG); grid.pack(fill="x")
-            for i, g in enumerate(gs): self.game_card(grid, g, color).grid(row=i // cols, column=i % cols, padx=(0, 14), pady=(0, 14), sticky="n")
+            cs = [self.game_card(grid, g, color) for g in gs]; self._cards.append((grid, cs))
+            for i, c in enumerate(cs): c.grid(row=i // cols, column=i % cols, padx=(0, 14), pady=(0, 14), sticky="n")
+        inner.update_idletasks(); self._place_cards()
 
     def continue_card(self, parent, g):
         tag, color, _ = PLAT[g["platform"]]
@@ -279,15 +299,21 @@ class PokeHubApp:
             return im
         def done(im):
             from PIL import ImageTk
-            self.loading.discard(g["path"]); self.photos[g["path"]] = ImageTk.PhotoImage(im, master=self.root)
+            self.loading.discard(g["path"])
+            try: self.photos[g["path"]] = self.keep(ImageTk.PhotoImage(im, master=self.root))      # main thread only (done runs from _poll)
+            except Exception: return
             self._apply_cover(self.lib_scroll.inner, g["path"])
-        self.bg(work, done, lambda e: self.loading.discard(g["path"]))
+        def fail(e):
+            self.loading.discard(g["path"])
+            try: done(art.render_cover(g["title"], g["platform"], None, (COVER, COVER)))
+            except Exception: pass
+        self.bg(work, done, fail)
 
     def _apply_cover(self, w, path):
         for c in w.winfo_children():
             try:
                 if not c.winfo_exists(): continue
-                if getattr(c, "_game", None) == path: c.configure(image=self.photos[path], text=""); c.image = self.photos[path]
+                if getattr(c, "_game", None) == path and path in self.photos: c.configure(image=self.photos[path], text=""); c.image = self.photos[path]
                 else: self._apply_cover(c, path)
             except tk.TclError: pass
 
