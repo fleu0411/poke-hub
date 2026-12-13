@@ -325,14 +325,21 @@ class PokeHubApp:
     def _dock_poll(self):
         s = self.session
         if not s or not self.emb or not self.emb.supported: return
-        if self.emb.docked and self.emb.hwnd and self.emb.api.is_window(self.emb.hwnd): self.root.after(1500, self._dock_poll); return
+        now = time.time()
+        if self.emb.docked and self.emb.hwnd and self.emb.api.is_window(self.emb.hwnd):
+            if now < s.get("watch_until", 0):                     # ~10s after docking: a bigger real window may still appear
+                if self.emb.upgrade(): self.emb.resize(self.viewport.winfo_width(), self.viewport.winfo_height()); self.emb.focus()
+                self.root.after(500, self._dock_poll)
+            else: self.root.after(1500, self._dock_poll)
+            return
         self.emb.docked = False; self.emb.hwnd = None
         if self.emb.dock():
+            s["watch_until"] = now + 10
             self.np_msg.configure(text=""); self.emb.resize(self.viewport.winfo_width(), self.viewport.winfo_height()); self.emb.focus()
-            self.np_dock_btn.configure(text="Pop Out"); self.root.after(1500, self._dock_poll); return
+            self.np_dock_btn.configure(text="Pop Out"); self.root.after(500, self._dock_poll); return
         s["tries"] += 1
-        if s["tries"] < 40: self.root.after(400, self._dock_poll)
-        else: self.np_msg.configure(text=f"{s['emu']} is running in its own window.\nClick  Stop Emulation  when you're done.")
+        if s["tries"] < 50: self.root.after(400, self._dock_poll)             # keep trying ~20s (Ryujinx opens its game window late)
+        else: self.np_msg.configure(text=f"{s['emu']} is running in its own window.\nClick  Dock  to try again, or  Stop Emulation  when you're done.")
 
     def toggle_dock(self):
         if not (self.emb and self.emb.supported and self.session): self.say("Docking works on Windows only.", WARN); return
@@ -365,13 +372,16 @@ class PokeHubApp:
         if not s: return
         self.np_msg.configure(text="Stopping\u2026 (saving your game)"); self.root.update_idletasks()
         try:
-            if self.emb: self.emb.stop()
-            else:
-                s["proc"].terminate()
-                try: s["proc"].wait(5)
-                except subprocess.TimeoutExpired: s["proc"].kill()
+            self.kill_emulator()
         except Exception: pass
         self._finish()
+
+    def kill_emulator(self):
+        """Close the emulator whether docked, popped out, never docked or embedding is off."""
+        s = self.session
+        if not s: return
+        em = self.emb or EMB.Embedder(s["proc"], 0)
+        em.stop()
 
     def _finish(self):
         s, self.session = self.session, None
@@ -1162,8 +1172,7 @@ class PokeHubApp:
     def quit(self):
         if self.session:
             try:
-                if self.emb: self.emb.stop()
-                else: self.session["proc"].terminate()
+                self.kill_emulator()
             except Exception: pass
             try: self._finish()
             except Exception: pass

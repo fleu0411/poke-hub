@@ -73,39 +73,109 @@ def test_mgba_7z_install(tmp_path):
 
 
 class FakeApi:
-    def __init__(self): self.calls, self.style = [], {(9, E.GWL_STYLE): E.WS_CAPTION | E.WS_THICKFRAME | 0x10000000, (9, E.GWL_EXSTYLE): 0x100}
-    def windows_for_pids(self, pids): return [9] if 77 in pids else []
-    def get_long(self, h, i): return self.style[(h, i)]
+    def __init__(self, wins=None):
+        self.calls, self.style = [], {(9, E.GWL_STYLE): E.WS_CAPTION | E.WS_THICKFRAME | 0x10000000, (9, E.GWL_EXSTYLE): 0x100}
+        self.wins = wins if wins is not None else [W(9)]
+    def list_windows(self, pids): return [w for w in self.wins if w["pid"] in pids]
+    def hide(self, h): self.calls.append(("hide", h))
+    def get_long(self, h, i): return self.style.setdefault((h, i), 0)
     def set_long(self, h, i, v): self.style[(h, i)] = v; self.calls.append(("style", i, v))
     def set_parent(self, h, p): self.calls.append(("parent", p)); return 1
     def set_pos(self, h, fl): self.calls.append(("pos", fl))
     def move(self, h, x, y, w, ht): self.calls.append(("move", w, ht))
     def focus(self, h): self.calls.append(("focus",))
-    def post_close(self, h): self.calls.append(("close",))
+    def post_close(self, h): self.calls.append(("close", h))
     def is_window(self, h): return True
 
 
+def W(h, cls="SDL_app", w=1280, ht=720, visible=True, owner=0, pid=77):
+    return {"hwnd": h, "cls": cls, "visible": visible, "owner": owner, "w": w, "h": ht, "pid": pid}
+
+
 class FakeProc:
-    def __init__(self, dies_on_close=True): self.pid, self.rc, self.dies, self.term = 77, None, dies_on_close, False
+    def __init__(self, dies_on_close=True): self.pid, self.rc, self.dies, self.term, self.killed = 77, None, dies_on_close, False, False
     def poll(self): return self.rc
     def terminate(self): self.term = True; self.rc = 1
     def wait(self, t=None): return self.rc
-    def kill(self): self.rc = -9
+    def kill(self): self.killed = True; self.rc = -9
     @property
     def returncode(self): return self.rc
+
+
+def test_console_and_helper_windows_ignored_and_console_hidden():
+    for cls in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "IME", "MSCTFIME UI", "tooltips_class32"):
+        assert not E.is_candidate(W(1, cls))
+    wins = [W(1, "ConsoleWindowClass", 900, 600), W(2, "CASCADIA_HOSTING_WINDOW_CLASS", 900, 600), W(3, "PseudoConsoleWindow", 400, 300),
+            W(4, "Splash", 120, 80), W(5, "Avalonia", 1280, 720, owner=99), W(6, "Hidden", 1280, 720, visible=False), W(7, "Avalonia", 1100, 650), W(8, "SDL_app", 640, 480)]
+    api = FakeApi(wins); em = E.Embedder(FakeProc(), 1234, api=api, pids=lambda pid: {pid})
+    assert em.find() == 7                                              # the real GUI window, not console / tiny / owned / hidden
+    assert {c[1] for c in api.calls if c[0] == "hide"} == {1, 2, 3}    # all three console windows hidden
+    assert E.best_window([W(1, "ConsoleWindowClass")]) is None
+
+
+def test_child_pid_tree_matching():
+    rel = [(78, 77), (79, 78), (80, 1), (81, 79), (5, 4)]
+    assert E.descendants(77, rel) == {77, 78, 79, 81} and E.descendants(5, rel) == {5}
+    api = FakeApi([W(10, "Shim", 300, 200, pid=77), W(11, "Avalonia", 1280, 720, pid=79), W(12, "Other", 1600, 900, pid=80)])
+    em = E.Embedder(FakeProc(), 1, api=api, pids=lambda pid: E.descendants(pid, rel))
+    assert em.find() == 11                                             # grandchild's window found; unrelated process (pid 80) ignored
+
+
+def test_waits_for_real_window_then_upgrades_to_bigger_one():
+    api = FakeApi([W(1, "ConsoleWindowClass", 900, 600)]); em = E.Embedder(FakeProc(), 1234, api=api, pids=lambda pid: {pid})
+    assert em.find() is None and not em.dock()                         # only a console so far: nothing docked
+    api.wins.append(W(20, "Launcher", 400, 300)); assert em.dock() and em.hwnd == 20
+    api.wins.append(W(21, "Avalonia", 1280, 720)); assert em.upgrade() and em.hwnd == 21 and em.docked
+    assert not em.upgrade()                                            # nothing bigger
 
 
 def test_embedder_dock_undock_stop():
     s = E.embedded_style(E.WS_CAPTION | E.WS_THICKFRAME | E.WS_POPUP | 0x10000000)
     assert s & E.WS_CHILD and not s & E.WS_CAPTION and not s & E.WS_THICKFRAME and not s & E.WS_POPUP
-    api, p = FakeApi(), FakeProc(); em = E.Embedder(p, 1234, api=api, pids=lambda pid: [pid])
+    api, p = FakeApi(), FakeProc(); em = E.Embedder(p, 1234, api=api, pids=lambda pid: {pid})
     assert em.supported and em.find() == 9 and em.dock() and ("parent", 1234) in api.calls and em.docked
     em.resize(800, 600); assert ("move", 800, 600) in api.calls
     orig = E.WS_CAPTION | E.WS_THICKFRAME | 0x10000000
     assert em.undock() and api.style[(9, E.GWL_STYLE)] == orig and api.style[(9, E.GWL_EXSTYLE)] == 0x100 and ("parent", 0) in api.calls
-    em.dock(); em.stop(timeout=0.3, sleep=lambda t: None)
-    assert ("close",) in api.calls and p.term                       # WM_CLOSE, then terminate when it didn't exit
     assert not E.Embedder(FakeProc(), 1, api=None).dock()
+
+
+class Runner:
+    def __init__(self): self.cmds = []
+    def __call__(self, args, **kw): self.cmds.append((args, kw)); return None
+
+
+def test_stop_sequence_wm_close_then_tree_kill(monkeypatch):
+    # emulator ignores WM_CLOSE (confirm dialog) and has a child that survives -> taskkill /T /F + per-pid kill + proc.kill
+    api, p, run = FakeApi([W(9), W(30, "ConsoleWindowClass", 800, 500), W(31, "Child", 500, 400, pid=78)]), FakeProc(), Runner()
+    live = {78}
+    monkeypatch.setattr(E.sys, "platform", "win32"); monkeypatch.setattr(E.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    em = E.Embedder(p, 1, api=api, pids=lambda pid: {pid, 78})
+    em.dock(); sleeps = []
+    rc = em.stop(timeout=0.3, sleep=lambda t: sleeps.append(t), run=run, alive=lambda pid: pid in live)
+    closes = [c[1] for c in api.calls if c[0] == "close"]
+    assert 9 in closes and 31 in closes and 30 not in closes          # WM_CLOSE to GUI windows only, never the console
+    assert api.calls.index(("close", 9)) < len(api.calls) and sleeps                            # waited for a clean exit first
+    assert run.cmds[0][0] == ["taskkill", "/PID", "77", "/T", "/F"] and run.cmds[0][1]["creationflags"] == 0x08000000
+    assert ["taskkill", "/PID", "78", "/F"] in [c[0] for c in run.cmds]                        # leftover child killed
+    assert p.killed and rc == -9
+
+
+def test_stop_clean_exit_needs_no_kill_and_works_when_not_docked():
+    class Polite(FakeApi):
+        def post_close(self, h): super().post_close(h); self.proc.rc = 0
+    api = Polite([W(9)]); p = FakeProc(); api.proc = p; run = Runner()
+    em = E.Embedder(p, 1, api=api, pids=lambda pid: {pid})            # never docked: em.hwnd is None
+    assert em.hwnd is None
+    assert em.stop(timeout=1, sleep=lambda t: None, run=run, alive=lambda pid: False) == 0
+    assert ("close", 9) in api.calls and not run.cmds and not p.killed
+
+
+def test_stop_without_api_kills_real_process():
+    import subprocess as sp, time as t
+    proc = sp.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    em = E.Embedder(proc, 0, api=None); t0 = t.time(); em.stop(timeout=0.3)
+    assert proc.poll() is not None and t.time() - t0 < 8
 
 
 def test_ryujinx_settings_roundtrip(tmp_path):
