@@ -213,3 +213,40 @@ def option_widget(parent, meta, value, on_change=None):
     if meta.get("help"):
         wrap(tk.Label(fr, text=meta["help"], bg=bg, fg=MUTED, font=f(8), anchor="w", justify="left", wraplength=260)).pack(fill="x", padx=(22 if t == "bool" else 0, 0))
     return fr, get, set_
+
+
+TYPE_COLORS = {"Fire": "#f08030", "Water": "#6890f0", "Grass": "#78c850", "Electric": "#f8d030", "Psychic": "#f85888",
+               "Dragon": "#7038f8", "Ghost": "#705898", "Dark": "#705848", "Fairy": "#ee99ac", "Steel": "#b8b8d0"}
+PRESET_STYLE = (("easy", "#0d9488"), ("casual", "#0d9488"), ("standard", "#2563eb"), ("default", "#2563eb"), ("balanced", "#2563eb"),
+                ("boss", "#d97706"), ("brutal", "#b91c1c"), ("hard", "#dc2626"), ("chaos", "#7c3aed"), ("soul", "#db2777"), ("speed", "#16a34a"))
+BADGE_COLORS = ["#f5c542", "#14b8a6", "#f59e0b", "#10b981", "#a855f7", "#e63946", "#7dd3fc", "#e2e8f0"]  # gold, teal, amber, emerald, amethyst, crimson, ice, platinum
+
+
+def preset_color(name):
+    n = name.lower()
+    return next((c for k, c in PRESET_STYLE if k in n), "#475569")
+
+
+class BadgeCase(tk.Frame):
+    """8-slot gym badge case: earned badges glow in jewel colours, the rest are dim outlines, plus an 'N / 8 Badges' pill."""
+    def __init__(self, parent, badges=0, bg=None, size=18):
+        bg = bg or parent.cget("bg"); super().__init__(parent, bg=bg)
+        self.size = size; self.canvas = tk.Canvas(self, width=8 * (size + 6), height=size + 6, bg=bg, highlightthickness=0); self.canvas.pack(side="left")
+        self.pill = tk.Label(self, text="", bg=CARD2, fg=MUTED, font=f(8, True), padx=8, pady=1); self.pill.pack(side="left", padx=(8, 0))
+        self.badges = None; self.set(badges)
+
+    def set(self, badges):
+        try: badges = max(0, min(8, int(badges or 0)))
+        except (TypeError, ValueError): badges = 0
+        if badges == self.badges: return
+        self.badges = badges; c, s = self.canvas, self.size; c.delete("all")
+        for i in range(8):
+            x, y = 3 + i * (s + 6) + s / 2, 3 + s / 2; r = s / 2
+            pts = [x, y - r, x + r * .87, y - r * .35, x + r * .55, y + r, x - r * .55, y + r, x - r * .87, y - r * .35]
+            if i < badges:
+                c.create_polygon([p + (1 if k % 2 else 0) for k, p in enumerate(pts)], fill="#05070b", outline="")
+                c.create_polygon(pts, fill=BADGE_COLORS[i], outline="white", width=1)
+                c.create_oval(x - r * .45, y - r * .55, x - r * .05, y - r * .15, fill="white", outline="")
+            else:
+                c.create_polygon(pts, fill="", outline="#3a4560", width=1, dash=(2, 2))
+        self.pill.configure(text=f"{badges} / 8 Badges", fg=GOLD if badges == 8 else (FG if badges else MUTED))

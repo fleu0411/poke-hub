@@ -19,7 +19,7 @@ def test_report_and_log(tmp_path, monkeypatch):
 
 
 def test_issue_url_prefilled_and_truncated():
-    text = "PokeHub 1.2.0\nOS: x\n" + "\n".join(f'  File "a.py", line {i}, in f{i}' for i in range(2000)) + "\nValueError: boom"
+    text = "PokeHub 1.3.0\nOS: x\n" + "\n".join(f'  File "a.py", line {i}, in f{i}' for i in range(2000)) + "\nValueError: boom"
     url = CL.issue_url(text)
     assert url.startswith("https://github.com/fleu0411/poke-hub/issues/new?") and len(url) <= CL.MAX_URL
     q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)

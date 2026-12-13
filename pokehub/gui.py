@@ -6,6 +6,7 @@ from tkinter import ttk, filedialog, messagebox
 from . import VERSION
 from . import paths as P, library as LIB, launcher as LA, saves as SV, mods as MD, randomize as RZ, emulators as EM
 from . import art, emusettings as ES, embedder as EMB, discord_rpc as DRPC, roomcoop as RC, crashlog as CL
+from . import updater as UPD
 from . import invite as INV, upnp as UPNP, sprites as SPR, party as PT, overworld as OW, gba_overworld as GBO, nds_overworld as NDO
 from .ui import *  # noqa: F401,F403  (palette + widgets)
 from . import ui as U
@@ -40,10 +41,19 @@ class PokeHubApp:
         U.style(r)
         CL.install(r, lambda text, path: r.after(0, lambda: self.crash_dialog(text, path)))
         self.side = tk.Frame(r, bg=SIDEBAR, width=212); self.side.pack(side="left", fill="y"); self.side.pack_propagate(False)
-        logo = tk.Frame(self.side, bg=SIDEBAR, pady=22, padx=20); logo.pack(fill="x")
-        tk.Label(logo, text="Poke", bg=SIDEBAR, fg=FG, font=f(21, True)).pack(side="left")
-        tk.Label(logo, text="Hub", bg=SIDEBAR, fg=SWITCH, font=f(21, True)).pack(side="left")
-        tk.Label(self.side, text=f"v{VERSION}  \u00B7  Switch \u00B7 DS \u00B7 GBA", bg=SIDEBAR, fg=DIM, font=f(9), anchor="w", padx=22).pack(fill="x", pady=(0, 14))
+        logo = tk.Frame(self.side, bg=SIDEBAR, pady=22, padx=14); logo.pack(fill="x")
+        ico = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "pokehub.png")
+        try:
+            from PIL import Image, ImageTk
+            base = Image.open(ico); self._app_icon = ImageTk.PhotoImage(base.resize((64, 64), Image.LANCZOS), master=r)
+            self._logo_img = ImageTk.PhotoImage(base.resize((28, 28), Image.LANCZOS), master=r); r.iconphoto(True, self._app_icon)
+            if sys.platform == "win32": r.iconbitmap(default=ico[:-3] + "ico")
+            tk.Label(logo, image=self._logo_img, bg=SIDEBAR).pack(side="left", padx=(0, 6))
+        except Exception: pass
+        tk.Label(logo, text="Poke", bg=SIDEBAR, fg=FG, font=f(19, True)).pack(side="left")
+        tk.Label(logo, text="Hub", bg=SIDEBAR, fg=SWITCH, font=f(19, True)).pack(side="left")
+        self.ver_lbl = tk.Label(self.side, text=f"v{VERSION}  \u00B7  Switch \u00B7 DS \u00B7 GBA", bg=SIDEBAR, fg=DIM, font=f(9), anchor="w", padx=22); self.ver_lbl.pack(fill="x", pady=(0, 14))
+        self.upd = tk.Frame(self.side, bg="#12352f", padx=10, pady=6, highlightthickness=1, highlightbackground="#1f6b5e")
         self.nav = {}
         for key, text, icon in NAV + [("playing", "Now Playing", "\u25B6")]:
             b = tk.Frame(self.side, bg=SIDEBAR, cursor="hand2"); bar = tk.Frame(b, bg=SIDEBAR, width=4); bar.pack(side="left", fill="y")
@@ -63,9 +73,19 @@ class PokeHubApp:
         self.refresh_all(); self.show("library")
         r.bind("<Control-f>", lambda e: (self.show("library"), self.search.focus_set())); r.bind("<F5>", lambda e: self.rescan())
         r.bind("<Escape>", lambda e: self.exit_fullscreen())
+        if os.environ.get("POKEHUB_OFFLINE") != "1": self.bg(UPD.check, self.show_update, lambda e: None)
         r.protocol("WM_DELETE_WINDOW", self.quit); r.after(100, self._poll); r.after(1000, self._tick)
 
     # ------------------------------------------------------------ helpers
+    def show_update(self, res):
+        if not res: return
+        tag, url = res
+        for w in self.upd.winfo_children(): w.destroy()
+        l = tk.Label(self.upd, text=f"\u2B06 Update {tag} available \u2014 Download", bg="#12352f", fg="#5eead4", font=f(9, True), cursor="hand2", anchor="w", justify="left", wraplength=150)
+        l.pack(side="left", fill="x", expand=True); l.bind("<Button-1>", lambda e: webbrowser.open(url))
+        x = tk.Label(self.upd, text="\u00D7", bg="#12352f", fg=MUTED, font=f(11, True), cursor="hand2"); x.pack(side="right"); x.bind("<Button-1>", lambda e: self.upd.pack_forget())
+        self.upd.pack(fill="x", padx=14, pady=(0, 12), after=self.ver_lbl)
+
     def show(self, key):
         if key == "playing" and not self.session: return
         self.page = key; CL.context["tab"] = key
@@ -176,6 +196,9 @@ class PokeHubApp:
         if not games:
             tk.Label(inner, text="No games match.", bg=BG, fg=MUTED, font=f(12)).pack(pady=40); return
         cols = max(1, self.cols or 4)
+        if k == "all" and not self.q_var.get().strip():
+            recent = max((g for g in self.library.games.values() if g.get("last_played")), key=lambda g: g["last_played"], default=None)
+            if recent: self.continue_card(inner, recent)
         for plat, label, gs in LIB.sections(games):
             tag, color, _ = PLAT[plat]
             sec = tk.Frame(inner, bg=BG); sec.pack(fill="x", pady=(6, 18))
@@ -187,6 +210,26 @@ class PokeHubApp:
             tk.Frame(sec, bg=LINE, height=1).pack(fill="x", pady=(10, 14))
             grid = tk.Frame(sec, bg=BG); grid.pack(fill="x")
             for i, g in enumerate(gs): self.game_card(grid, g, color).grid(row=i // cols, column=i % cols, padx=(0, 14), pady=(0, 14), sticky="n")
+
+    def continue_card(self, parent, g):
+        tag, color, _ = PLAT[g["platform"]]
+        c = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=color, padx=14, pady=14); c.pack(fill="x", pady=(0, 18)); c._continue = g["path"]
+        tk.Frame(c, bg=color, width=4).pack(side="left", fill="y", padx=(0, 14))
+        img = tk.Label(c, bg=CARD2, image=self._blank, compound="center", bd=0); img.pack(side="left"); img._game = g["path"]
+        ph = self.photos.get(g["path"])
+        if ph: img.configure(image=ph); img.image = ph
+        else: img.configure(text="Loading\u2026", fg=DIM, font=f(9)); self.load_cover(g)
+        tx = tk.Frame(c, bg=CARD); tx.pack(side="left", fill="both", expand=True, padx=(18, 0))
+        tk.Label(tx, text="CONTINUE PLAYING", bg=CARD, fg=DIM, font=f(9, True), anchor="w").pack(fill="x")
+        tr = tk.Frame(tx, bg=CARD); tr.pack(fill="x", pady=(6, 0))
+        tk.Label(tr, text=g["title"], bg=CARD, fg=FG, font=f(18, True), anchor="w").pack(side="left")
+        pill(tr, tag, color).pack(side="left", padx=10)
+        ago = max(0, time.time() - g["last_played"]); when = "just now" if ago < 90 else (f"{int(ago // 60)} min ago" if ago < 3600 else (f"{int(ago // 3600)} h ago" if ago < 86400 else f"{int(ago // 86400)} days ago"))
+        tk.Label(tx, text=f"Last played {when}   \u00B7   {LIB.fmt_playtime(g['playtime'])} played", bg=CARD, fg=MUTED, font=f(10), anchor="w").pack(fill="x", pady=(4, 14))
+        br = tk.Frame(tx, bg=CARD); br.pack(fill="x")
+        button(br, "\u25B6  Resume", lambda: self.play(g), "play", "lg").pack(side="left")
+        button(br, "Saves", lambda: self.goto_saves(g), "secondary").pack(side="left", padx=8)
+        img.bind("<Double-1>", lambda e: self.play(g))
 
     def game_card(self, parent, g, color):
         c = tk.Frame(parent, bg=CARD, width=CARD_W, highlightthickness=1, highlightbackground=LINE, padx=12, pady=12)
@@ -415,6 +458,7 @@ class PokeHubApp:
         button(top, "Pop Out", self.coop_popout, "secondary", "sm").pack(side="right")
         tk.Frame(sb, bg=LINE, height=1).pack(fill="x", pady=8)
         self.sb_status = wrap(tk.Label(sb, text="", bg=CARD, fg=MUTED, font=f(9), anchor="w", justify="left", wraplength=280)); self.sb_status.pack(fill="x")
+        self.sb_badges = BadgeCase(sb, 0, size=15); self.sb_badges.pack(anchor="w", pady=(6, 0))
         tk.Label(sb, text="LIVE MAP", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(8, 2))
         self.sb_radar = tk.Canvas(sb, height=150, bg="#0b0e14", highlightthickness=0); self.sb_radar.pack(fill="x")
         tk.Label(sb, text="PARTNER'S PARTY", bg=CARD, fg=DIM, font=f(8, True), anchor="w").pack(fill="x", pady=(8, 2))
@@ -448,7 +492,7 @@ class PokeHubApp:
                 txt = (f"With {pn}: {pm.get('game', '?')}" + (f"  \u00B7 badges {pm['badges']}" if pm.get("badges") else "")) if pn else \
                       ("Waiting for your partner\u2026" if self.room_client else "Not in a co-op room. Create or join one on the Co-op page.")
                 feed = stt.get("feed", [])[-60:] + [("\u2620 " if p["dead"] else "\u21C4 ") + f"{p['a']} / {p['b']} ({p['route']})" for p in stt.get("pairs", [])]
-            self.sb_status.configure(text=txt)
+            self.sb_status.configure(text=txt); self.sb_badges.set(pm.get("badges", 0) if pn else 0)
             self.draw_radar(me, pm.get("pos") if pn else None, pn or "Partner")
             self.render_party(self.sb_party, pm.get("party", []) if pn else [], 32)
             if list(self.sb_feed.get(0, "end")) != feed:
@@ -476,7 +520,8 @@ class PokeHubApp:
     # ------------------------------------------------------------ Randomizer
     def build_randomizer(self):
         t = self.pages["randomizer"]; rs = self.settings["randomizer"]
-        header(t, "Randomizer", "Shuffle your game into a brand-new adventure. Every setting from the real randomizer engines is here - or pick a preset.")
+        hd = header(t, "Randomizer", "Shuffle your game into a brand-new adventure. Every setting from the real randomizer engines is here - or pick a preset.")
+        self.mascot = tk.Label(hd, bg=BG, bd=0); self.mascot.place(relx=1.0, x=-6, y=0, anchor="ne")
         topbar = tk.Frame(t, bg=BG); topbar.pack(fill="x")
         self.rplat = Segmented(topbar, [("switch", "Switch \u00B7 BDSP"), ("ds", "DS \u00B7 Gen 4/5"), ("gba", "GBA \u00B7 Gen 3")], lambda k: self.on_rplat(),
                                rs.get("platform", "switch"), {"switch": SWITCH, "ds": DS, "gba": GBA})
@@ -498,11 +543,23 @@ class PokeHubApp:
                          "gba": tk.StringVar(value=self.settings.get("last_gba", ""))}
         self.on_rplat()
 
+    def set_mascot(self, species):
+        if not hasattr(self, "mascot"): return
+        def done(im):
+            from PIL import ImageTk
+            self._mascot_img = ImageTk.PhotoImage(im, master=self.root)
+            try: self.mascot.configure(image=self._mascot_img)
+            except tk.TclError: pass
+        self.bg(lambda: SPR.get(species, False, 56), done, lambda e: None)
+
     def on_rplat(self):
         p = self.rplat.value
         for w in self.preset_bar.winfo_children(): w.destroy()
         tk.Label(self.preset_bar, text="Presets", bg=BG, fg=MUTED, font=f(9, True)).pack(side="left", padx=(0, 6))
-        for name in RZ.presets(p): button(self.preset_bar, name, lambda n=name: self.apply_preset(n), "secondary", "sm").pack(side="left", padx=2)
+        for name in RZ.presets(p):
+            col = U.preset_color(name); b = button(self.preset_bar, name, lambda n=name: self.apply_preset(n), "secondary", "sm")
+            b._colors = (col, U.darker(col), "white"); b.configure(bg=col, activebackground=U.darker(col), fg="white"); b.pack(side="left", padx=2)
+        self.set_mascot({"switch": 393, "ds": 495, "gba": 255}[p])
         inner = self.r_scroll.inner
         for w in inner.winfo_children(): w.destroy()
         row = tk.Frame(inner, bg=BG); row.pack(fill="x", pady=(0, 12))
@@ -758,7 +815,8 @@ class PokeHubApp:
         self.c_warn = wrap(tk.Label(body, text="", bg=BG, fg=WARN, font=f(9, True), anchor="w", justify="left", wraplength=700)); self.c_warn.pack(fill="x")
         tk.Label(body, text="3  Play together", bg=BG, fg=FG, font=f(13, True), anchor="w").pack(fill="x", pady=(16, 8))
         self.play_card = card(body); self.play_card.pack(fill="x")
-        self.partner_card = card(body, "Your partner"); self.partner_card.pack(fill="x", pady=(14, 0))
+        self.partner_card = card(body, "Trainer Card \u00B7 Your partner"); self.partner_card.pack(fill="x", pady=(14, 0))
+        self.partner_badges = BadgeCase(self.partner_card, 0); self.partner_badges.pack(anchor="w", pady=(0, 8))
         self.partner_lbl = wrap(tk.Label(self.partner_card, text="Not connected yet.", bg=CARD, fg=FG, font=f(10), anchor="w", justify="left", wraplength=700)); self.partner_lbl.pack(fill="x")
         self.partner_party = tk.Frame(self.partner_card, bg=CARD); self.partner_party.pack(fill="x", pady=(8, 0))
         self.adv_btn = button(body, "Advanced & Tools \u25B8", self.toggle_adv, "ghost", "sm"); self.adv_btn.pack(anchor="w", pady=(16, 0))
@@ -1034,8 +1092,8 @@ class PokeHubApp:
             else:
                 self.c_status.configure(text="Not in a room.", fg=MUTED); self.c_warn.configure(text="")
             pn, pm = self.partner_info()
-            self.partner_lbl.configure(text=(f"{pn}: {pm.get('game', '?')}" + (f"  \u00B7 {pm['trainer']}" if pm.get("trainer") else "") +
-                                             (f"  \u00B7 badges {pm['badges']}" if pm.get("badges") else "") + (f"  \u00B7 {self.pos_text(pm.get('pos'))}" if p != "switch" else "")) if pn else "Not connected yet.")
+            self.partner_badges.set(pm.get("badges", 0) if pn else 0)
+            self.partner_lbl.configure(fg=OK if pn else MUTED, text=(f"\u25CF {pn}  \u00B7  {pm.get('game', '?')}" + (f"  \u00B7 Trainer {pm['trainer']}" if pm.get("trainer") else "") + (f"  \u00B7 {self.pos_text(pm.get('pos'))}" if p != "switch" else "")) if pn else "Not connected yet.")
             self.render_party(self.partner_party, pm.get("party", []) if pn else [])
         except tk.TclError: pass
 
@@ -1084,11 +1142,11 @@ class PokeHubApp:
         if not party: tk.Label(frame, text="Party shows up here once your partner's game is running (or after they save).", bg=bg, fg=DIM, font=f(8), anchor="w").pack(fill="x"); return
         cols = 3 if frame.winfo_width() > 500 else 2
         for i, m in enumerate(party[:6]):
-            c = tk.Frame(frame, bg=CARD2, padx=6, pady=4); c.grid(row=i // cols, column=i % cols, sticky="ew", padx=2, pady=2)
+            c = tk.Frame(frame, bg=CARD2, padx=6, pady=4, highlightthickness=1, highlightbackground=GOLD if m.get("shiny") else LINE); c.grid(row=i // cols, column=i % cols, sticky="ew", padx=2, pady=2)
             img = self.sprite(m, size); frame._imgs.append(img)
             tk.Label(c, image=img, bg=CARD2).pack(side="left")
             tx = tk.Frame(c, bg=CARD2); tx.pack(side="left", fill="x", expand=True, padx=(6, 0))
-            tk.Label(tx, text=("\u2605 " if m.get("shiny") else "") + ("Egg" if m.get("egg") else m.get("name", "?")) + f"  Lv{m.get('level', '?')}",
+            tk.Label(tx, text=("\u2605 " if m.get("shiny") else "") + ("Egg" if m.get("egg") else m.get("name", "?")) + f"  Lv.{m.get('level', '?')}",
                      bg=CARD2, fg=GOLD if m.get("shiny") else FG, font=f(9, True), anchor="w").pack(fill="x")
             hp, mx = m.get("hp", 0), max(1, m.get("maxhp", 1)); frac = max(0.0, min(1.0, hp / mx))
             bar = tk.Canvas(tx, width=90, height=6, bg="#2a3246", highlightthickness=0); bar.pack(anchor="w", pady=(2, 0))

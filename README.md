@@ -24,6 +24,13 @@
 
 - **Crash reports**: if PokeHub crashes, a crash log is saved to `PokeHub/logs` and sent automatically to the developer so it can be fixed. The report has the PokeHub version, OS, Python version, the page you were on and the error traceback. Your user name and home folder are removed first.
 
+## New in v1.3
+
+- **Continue Playing**: your most recent game sits at the top of the Library with a Resume button.
+- **Trainer Card**: your partner's 8-slot gym badge case and party as pixel sprites (HP bars, shiny stars) in the Co-op page and the Now Playing sidebar.
+- **Update notice**: PokeHub quietly checks GitHub and shows a small "Update available" pill when a new version is out.
+- A custom app icon, colored randomizer presets and pixel Pokemon mascots.
+
 ## Co-op notes
 
 - The mGBA and DeSmuME scripts only **read** game memory. They never write to your game or save.
